@@ -4815,6 +4815,15 @@
     "active": true
   },
   {
+    "symbol": "AVZO.US",
+    "code": "AVZO",
+    "name": "Avenzo Therapeutics, Inc.",
+    "market": "us",
+    "asset_type": "stock",
+    "currency": "USD",
+    "active": true
+  },
+  {
     "symbol": "AWF.US",
     "code": "AWF",
     "name": "Alliancebernstein Global High Income Fund",
@@ -6066,6 +6075,15 @@
     "active": true
   },
   {
+    "symbol": "BFLR.US",
+    "code": "BFLR",
+    "name": "BlueFlare, Inc.",
+    "market": "us",
+    "asset_type": "stock",
+    "currency": "USD",
+    "active": true
+  },
+  {
     "symbol": "BFLY.US",
     "code": "BFLY",
     "name": "Butterfly Network, Inc. Class A",
@@ -6498,9 +6516,9 @@
     "active": true
   },
   {
-    "symbol": "BIPC.US",
-    "code": "BIPC",
-    "name": "Brookfield Infrastructure Corporation Class A",
+    "symbol": "BIP.US",
+    "code": "BIP",
+    "name": "Brookfield Infrastructure Partners L.P.",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -6600,15 +6618,6 @@
     "symbol": "BKE.US",
     "code": "BKE",
     "name": "Buckle, Inc.",
-    "market": "us",
-    "asset_type": "stock",
-    "currency": "USD",
-    "active": true
-  },
-  {
-    "symbol": "BKHA.US",
-    "code": "BKHA",
-    "name": "Black Hawk Acquisition Corporation Class A",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -7338,15 +7347,6 @@
     "symbol": "BOTJ.US",
     "code": "BOTJ",
     "name": "詹姆斯金融银行",
-    "market": "us",
-    "asset_type": "stock",
-    "currency": "USD",
-    "active": true
-  },
-  {
-    "symbol": "BOW.US",
-    "code": "BOW",
-    "name": "Bowhead Specialty Holdings Inc.",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -10749,6 +10749,15 @@
     "symbol": "CLX.US",
     "code": "CLX",
     "name": "高乐氏",
+    "market": "us",
+    "asset_type": "stock",
+    "currency": "USD",
+    "active": true
+  },
+  {
+    "symbol": "CLYD.US",
+    "code": "CLYD",
+    "name": "Clywedog Therapeutics Holdings, Inc.",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -14769,15 +14778,6 @@
     "active": true
   },
   {
-    "symbol": "DV.US",
-    "code": "DV",
-    "name": "DoubleVerify Holdings, Inc.",
-    "market": "us",
-    "asset_type": "stock",
-    "currency": "USD",
-    "active": true
-  },
-  {
     "symbol": "DVA.US",
     "code": "DVA",
     "name": "达维塔保健",
@@ -15006,15 +15006,6 @@
     "symbol": "EBF.US",
     "code": "EBF",
     "name": "恩尼斯",
-    "market": "us",
-    "asset_type": "stock",
-    "currency": "USD",
-    "active": true
-  },
-  {
-    "symbol": "EBMT.US",
-    "code": "EBMT",
-    "name": "Eagle Bancorp Montana, Inc.",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -16974,6 +16965,15 @@
     "active": true
   },
   {
+    "symbol": "EVRL.US",
+    "code": "EVRL",
+    "name": "Everli Global Holdings",
+    "market": "us",
+    "asset_type": "stock",
+    "currency": "USD",
+    "active": true
+  },
+  {
     "symbol": "EVT.US",
     "code": "EVT",
     "name": "Eaton Vance Tax Advantaged Dividend Income Fund Common Shares of Beneficial Interest",
@@ -18543,15 +18543,6 @@
     "symbol": "FNGO.US",
     "code": "FNGO",
     "name": "MicroSectors FANG Index 2X Leveraged ETNs due January 8, 2038",
-    "market": "us",
-    "asset_type": "stock",
-    "currency": "USD",
-    "active": true
-  },
-  {
-    "symbol": "FNGR.US",
-    "code": "FNGR",
-    "name": "FingerMotion Inc",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -22167,15 +22158,6 @@
     "active": true
   },
   {
-    "symbol": "HCTI.US",
-    "code": "HCTI",
-    "name": "Healthcare Triangle, Inc.",
-    "market": "us",
-    "asset_type": "stock",
-    "currency": "USD",
-    "active": true
-  },
-  {
     "symbol": "HCWB.US",
     "code": "HCWB",
     "name": "HCW Biologics, Inc.",
@@ -25104,15 +25086,6 @@
     "symbol": "IPDN.US",
     "code": "IPDN",
     "name": "Professional Diversity Network, Inc.",
-    "market": "us",
-    "asset_type": "stock",
-    "currency": "USD",
-    "active": true
-  },
-  {
-    "symbol": "IPFX.US",
-    "code": "IPFX",
-    "name": "Inflection Point Acquisition Corp. VI Class A",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -29484,24 +29457,6 @@
     "active": true
   },
   {
-    "symbol": "MACI.US",
-    "code": "MACI",
-    "name": "Melar Acquisition Corp. I Class A",
-    "market": "us",
-    "asset_type": "stock",
-    "currency": "USD",
-    "active": true
-  },
-  {
-    "symbol": "MACIU.US",
-    "code": "MACIU",
-    "name": "Melar Acquisition Corp. I",
-    "market": "us",
-    "asset_type": "stock",
-    "currency": "USD",
-    "active": true
-  },
-  {
     "symbol": "MAGH.US",
     "code": "MAGH",
     "name": "Magnitude International Ltd",
@@ -32798,7 +32753,7 @@
   {
     "symbol": "NCA.US",
     "code": "NCA",
-    "name": "Nuveen California Municipal Value Fund",
+    "name": "Nuveen California Municipal Income Fund",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -33806,7 +33761,7 @@
   {
     "symbol": "NNY.US",
     "code": "NNY",
-    "name": "Nuveen New York Municipal Value Fund",
+    "name": "Nuveen New York Municipal Income Fund",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -35121,6 +35076,15 @@
     "symbol": "OBK.US",
     "code": "OBK",
     "name": "Origin Bancorp, Inc.",
+    "market": "us",
+    "asset_type": "stock",
+    "currency": "USD",
+    "active": true
+  },
+  {
+    "symbol": "OBMT.US",
+    "code": "OBMT",
+    "name": "Opportunity Bancorp, Inc.",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -36777,15 +36741,6 @@
     "symbol": "PARR.US",
     "code": "PARR",
     "name": "Par Pacific Holdings Inc",
-    "market": "us",
-    "asset_type": "stock",
-    "currency": "USD",
-    "active": true
-  },
-  {
-    "symbol": "PASG.US",
-    "code": "PASG",
-    "name": "Passage Bio, Inc.",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -39798,6 +39753,15 @@
     "active": true
   },
   {
+    "symbol": "QSPC.US",
+    "code": "QSPC",
+    "name": "Quantum Space, Inc. Class A-1",
+    "market": "us",
+    "asset_type": "stock",
+    "currency": "USD",
+    "active": true
+  },
+  {
     "symbol": "QSR.US",
     "code": "QSR",
     "name": "Restaurant Brands International, Inc.",
@@ -41166,15 +41130,6 @@
     "active": true
   },
   {
-    "symbol": "RLYB.US",
-    "code": "RLYB",
-    "name": "Rallybio Corporation",
-    "market": "us",
-    "asset_type": "stock",
-    "currency": "USD",
-    "active": true
-  },
-  {
     "symbol": "RM.US",
     "code": "RM",
     "name": "Regional Management Corp.",
@@ -41313,6 +41268,15 @@
     "symbol": "RMTI.US",
     "code": "RMTI",
     "name": "罗克韦尔医药",
+    "market": "us",
+    "asset_type": "stock",
+    "currency": "USD",
+    "active": true
+  },
+  {
+    "symbol": "RMTX.US",
+    "code": "RMTX",
+    "name": "Remix Therapeutics, Inc.",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -42204,15 +42168,6 @@
     "symbol": "SAFT.US",
     "code": "SAFT",
     "name": "Safety Insurance Group, Inc.",
-    "market": "us",
-    "asset_type": "stock",
-    "currency": "USD",
-    "active": true
-  },
-  {
-    "symbol": "SAFX.US",
-    "code": "SAFX",
-    "name": "XCF Global, Inc.",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -50076,6 +50031,15 @@
     "active": true
   },
   {
+    "symbol": "VESI.US",
+    "code": "VESI",
+    "name": "Vesicor Therapeutics Holdings, Inc.",
+    "market": "us",
+    "asset_type": "stock",
+    "currency": "USD",
+    "active": true
+  },
+  {
     "symbol": "VET.US",
     "code": "VET",
     "name": "朱砂能源",
@@ -51051,15 +51015,6 @@
     "symbol": "VUZI.US",
     "code": "VUZI",
     "name": "Vuzix Corporation",
-    "market": "us",
-    "asset_type": "stock",
-    "currency": "USD",
-    "active": true
-  },
-  {
-    "symbol": "VVOS.US",
-    "code": "VVOS",
-    "name": "Vivos Therapeutics, Inc.",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",

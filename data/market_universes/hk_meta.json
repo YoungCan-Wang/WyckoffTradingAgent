@@ -2792,7 +2792,7 @@
   {
     "symbol": "00381.HK",
     "code": "00381",
-    "name": "权识国际",
+    "name": "权识国际(新)",
     "market": "hk",
     "asset_type": "stock",
     "currency": "HKD",
@@ -8336,7 +8336,7 @@
   {
     "symbol": "01236.HK",
     "code": "01236",
-    "name": "乐动机器人",
+    "name": "乐动机器人-一百",
     "market": "hk",
     "asset_type": "stock",
     "currency": "HKD",
@@ -10172,7 +10172,7 @@
   {
     "symbol": "01546.HK",
     "code": "01546",
-    "name": "德莱建业",
+    "name": "裕和建业",
     "market": "hk",
     "asset_type": "stock",
     "currency": "HKD",
@@ -11432,7 +11432,7 @@
   {
     "symbol": "01735.HK",
     "code": "01735",
-    "name": "中环新能源",
+    "name": "中环智算",
     "market": "hk",
     "asset_type": "stock",
     "currency": "HKD",
@@ -12054,6 +12054,15 @@
     "symbol": "01820.HK",
     "code": "01820",
     "name": "济丰包装",
+    "market": "hk",
+    "asset_type": "stock",
+    "currency": "HKD",
+    "active": true
+  },
+  {
+    "symbol": "01821.HK",
+    "code": "01821",
+    "name": "中旅港澳",
     "market": "hk",
     "asset_type": "stock",
     "currency": "HKD",
@@ -13646,7 +13655,7 @@
   {
     "symbol": "02080.HK",
     "code": "02080",
-    "name": "奥克斯国际",
+    "name": "屿算科技",
     "market": "hk",
     "asset_type": "stock",
     "currency": "HKD",
@@ -17633,7 +17642,7 @@
   {
     "symbol": "02797.HK",
     "code": "02797",
-    "name": "齐云山食品",
+    "name": "齐云山食品-一百",
     "market": "hk",
     "asset_type": "stock",
     "currency": "HKD",
@@ -19136,7 +19145,7 @@
   {
     "symbol": "03919.HK",
     "code": "03919",
-    "name": "金力集团(二千)",
+    "name": "金力集团",
     "market": "hk",
     "asset_type": "stock",
     "currency": "HKD",
@@ -19721,7 +19730,7 @@
   {
     "symbol": "06162.HK",
     "code": "06162",
-    "name": "天瑞汽车内饰-新",
+    "name": "天瑞汽车内饰",
     "market": "hk",
     "asset_type": "stock",
     "currency": "HKD",
@@ -22520,7 +22529,7 @@
   {
     "symbol": "08297.HK",
     "code": "08297",
-    "name": "海纳星空科技",
+    "name": "海纳星空科技-新",
     "market": "hk",
     "asset_type": "stock",
     "currency": "HKD",
@@ -24537,6 +24546,15 @@
     "symbol": "09939.HK",
     "code": "09939",
     "name": "开拓药业-B",
+    "market": "hk",
+    "asset_type": "stock",
+    "currency": "HKD",
+    "active": true
+  },
+  {
+    "symbol": "09941.HK",
+    "code": "09941",
+    "name": "先通医药-B",
     "market": "hk",
     "asset_type": "stock",
     "currency": "HKD",
