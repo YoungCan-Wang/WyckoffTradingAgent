@@ -8,6 +8,7 @@ import json
 import os
 import sys
 import urllib.request
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -30,6 +31,7 @@ from intraday_radar import (  # noqa: E402
     send_feishu_tiered_alert,
 )
 from telegraph_catalysts import (  # noqa: E402
+    _SUBSECTOR_TO_MAINLINE,
     THEME_ETF_UNIVERSE,
     _passes_board_liquidity,
     board_limit_scale,
@@ -44,6 +46,25 @@ from utils.trading_clock import cn_today  # noqa: E402
 
 CORE_INDICES = ("000001.SH", "399001.SZ", "399006.SZ", "000688.SH", "000852.SH")
 CORE_ETFS = ("588000.SH", "588200.SH", "159915.SZ", "512100.SH", "159852.SZ", "159819.SZ")
+ROLLING_5D_CACHE_PATH = Path.home() / ".wyckoff" / "evening_5d_tape_cache.json"
+
+_HYBK_TO_MAINLINE_THEME: tuple[tuple[tuple[str, ...], tuple[str, str]], ...] = (
+    (("软件", "IT服务", "计算机", "互联网", "游戏", "文化传媒"), ("AI应用/软件", "159819.SZ/159852.SZ")),
+    (("半导体", "电子元件", "光学光电子"), ("半导体/芯片", "588200.SH/512480.SH")),
+    (("消费电子",), ("消费电子/端侧", "159732.SZ")),
+    (("通信",), ("通信/CPO算力", "515880.SH")),
+    (("通用设备", "专用设备", "自动化", "电机", "汽车零部件"), ("物理AI/机器人", "159530.SZ/159667.SZ")),
+    (("电池", "能源金属"), ("锂电/储能", "159755.SZ")),
+    (("光伏", "电网", "风电", "电力"), ("光伏/绿电", "515790.SH")),
+    (("航天", "航空", "航海", "军工"), ("国防军工", "512660.SH")),
+    (("证券", "多元金融", "保险", "银行"), ("券商/多元金融", "512000.SH")),
+)
+
+_ETF_THEME_NAME_MAP: dict[str, str] = {sym: th for th, sym, _ in THEME_ETF_UNIVERSE} | {
+    "588200.SH": "半导体/芯片",
+    "588000.SH": "科创50宽基",
+    "159852.SZ": "AI应用/软件",
+}
 
 
 def _to_sina_code(sym: str) -> str:
@@ -138,13 +159,152 @@ def fetch_dragon_tiger_summary(date_ymd: str) -> dict[str, Any]:
         return empty
 
 
+def fetch_rolling_5d_tape(
+    date_ymd: str,
+    cache_path: Path | None = ROLLING_5D_CACHE_PATH,
+) -> list[dict[str, Any]]:
+    """Fetch 5-day rolling turnover, breadth, and top theme ETF evolution via Tushare."""
+    token = os.environ.get("TUSHARE_TOKEN", "").strip()
+    if not token:
+        return []
+    try:
+        import tushare as ts
+
+        pro = ts.pro_api(token)
+        end_dt = datetime.strptime(date_ymd, "%Y%m%d")
+        start_ymd = (end_dt - timedelta(days=20)).strftime("%Y%m%d")
+        df_sh = pro.index_daily(ts_code="000001.SH", start_date=start_ymd, end_date=date_ymd)
+        df_sz = pro.index_daily(ts_code="399106.SZ", start_date=start_ymd, end_date=date_ymd)
+        df_zz = pro.index_daily(ts_code="000852.SH", start_date=start_ymd, end_date=date_ymd)
+        if df_sh is None or df_sh.empty or df_sz is None or df_sz.empty:
+            return []
+        m = (
+            df_sh[["trade_date", "close", "pct_chg", "amount"]]
+            .merge(df_sz[["trade_date", "amount"]], on="trade_date", suffixes=("_sh", "_sz"))
+            .sort_values("trade_date")
+        )
+        zz_map = (
+            dict(zip(df_zz["trade_date"], df_zz["pct_chg"].astype(float)))
+            if df_zz is not None and not df_zz.empty
+            else {}
+        )
+        m["tot_wyi"] = (m["amount_sh"].astype(float) + m["amount_sz"].astype(float)) / 1e9
+        rows_6 = m.tail(6).to_dict("records")
+        if not rows_6:
+            return []
+        cache: dict[str, Any] = {}
+        if cache_path and cache_path.exists():
+            cache = json.loads(cache_path.read_text(encoding="utf-8") or "{}")
+        theme_map = {sym: th for th, sym, _ in THEME_ETF_UNIVERSE}
+        out: list[dict[str, Any]] = []
+        start_idx = 1 if len(rows_6) > 5 else 0
+        for i in range(start_idx, len(rows_6)):
+            r = rows_6[i]
+            d = str(r["trade_date"])
+            prev_wyi = float(rows_6[i - 1]["tot_wyi"]) if i > 0 else float(r["tot_wyi"])
+            day_cache = cache.get(d) or {}
+            if not day_cache or (d == date_ymd and int(day_cache.get("up") or 0) == 0):
+                da = pro.daily(trade_date=d, fields="pct_chg")
+                up = int((da["pct_chg"] > 0).sum()) if da is not None and not da.empty else 0
+                dn = int((da["pct_chg"] < 0).sum()) if da is not None and not da.empty else 0
+                red_pct = round(up / max(len(da), 1) * 100.0, 0) if da is not None and not da.empty else 0.0
+                fd = pro.fund_daily(trade_date=d, fields="ts_code,pct_chg,amount")
+                themes = ""
+                if fd is not None and not fd.empty:
+                    sub = fd[fd["ts_code"].isin(theme_map) & (fd["amount"].astype(float) >= 50000.0)].copy()
+                    sub["theme"] = sub["ts_code"].map(theme_map)
+                    top2 = sub.sort_values("pct_chg", ascending=False).head(2)
+                    themes = "·".join(f"{tr['theme']}({float(tr['pct_chg']):+.1f}%)" for _, tr in top2.iterrows())
+                day_cache = {"up": up, "down": dn, "red_pct": red_pct, "themes": themes}
+                cache[d] = day_cache
+            out.append(
+                {
+                    "date": d,
+                    "sh_close": float(r["close"]),
+                    "sh_pct": float(r["pct_chg"]),
+                    "zz_pct": float(zz_map.get(d, 0.0)),
+                    "tot_wyi": float(r["tot_wyi"]),
+                    "delta_yi": (float(r["tot_wyi"]) - prev_wyi) * 10000.0 if i > 0 else 0.0,
+                    **day_cache,
+                }
+            )
+        if cache_path and cache:
+            trimmed = {k: cache[k] for k in sorted(cache.keys())[-15:]}
+            cache_path.parent.mkdir(parents=True, exist_ok=True)
+            cache_path.write_text(json.dumps(trimmed, ensure_ascii=False), encoding="utf-8")
+        return out[-5:]
+    except Exception:
+        return []
+
+
+def _match_wind_vane_theme(hybk: str) -> tuple[str, str] | None:
+    for keys, val in _HYBK_TO_MAINLINE_THEME:
+        if any(k in hybk for k in keys):
+            return val
+    return None
+
+
+def fetch_sector_wind_vanes(date_ymd: str) -> list[dict[str, Any]]:
+    """Detect early 1-word heavy-order wind-vanes mapped to liquid capacity themes/ETFs."""
+    url = (
+        "https://push2ex.eastmoney.com/getTopicZTPool?"
+        f"ut=7eea3edcaed734bea9cbfc24409ed989&dpt=wz.ztzt&Pageindex=0&pagesize=200&sort=fbt%3Aasc&date={date_ymd}"
+    )
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+        pool = (json.loads(urllib.request.urlopen(req, timeout=6).read().decode("utf-8")).get("data") or {}).get(
+            "pool"
+        ) or []
+    except Exception:
+        return []
+    grouped: dict[tuple[str, str], dict[str, Any]] = {}
+    for item in pool:
+        if int(item.get("fbt") or 999999) > 93200 or int(item.get("zbc") or 0) != 0:
+            continue
+        fund_yi = float(item.get("fund") or 0.0) / 1e8
+        if fund_yi < 2.0:
+            continue
+        mapped = _match_wind_vane_theme(str(item.get("hybk") or ""))
+        if not mapped:
+            continue
+        bucket = grouped.setdefault(
+            mapped, {"theme": mapped[0], "etf_anchor": mapped[1], "total_fund_yi": 0.0, "leaders": []}
+        )
+        bucket["total_fund_yi"] += fund_yi
+        bucket["leaders"].append(
+            {"code": str(item.get("c") or ""), "name": str(item.get("n") or ""), "fund_yi": round(fund_yi, 2)}
+        )
+    ranked = sorted(grouped.values(), key=lambda x: x["total_fund_yi"], reverse=True)
+    for b in ranked:
+        b["leaders"] = sorted(b["leaders"], key=lambda x: x["fund_yi"], reverse=True)[:3]
+    return ranked[:3]
+
+
+def _format_rolling_5d_lines(rolling_5d: list[dict[str, Any]]) -> list[str]:
+    if not rolling_5d:
+        return []
+    lines = ["- 📊 **近5日量能·广度·主线横向演变（识破地量起爆 vs 缩量背离）**："]
+    for d in rolling_5d:
+        raw_d = str(d.get("date") or "")
+        mm_dd = f"{raw_d[4:6]}-{raw_d[6:8]}" if len(raw_d) == 8 else raw_d[-5:]
+        th_txt = f" | {d['themes']}" if d.get("themes") else ""
+        lines.append(
+            f"  · `{mm_dd}` 沪 **{d['sh_close']:.0f}**({d['sh_pct']:+.2f}%)/中证1000({d['zz_pct']:+.2f}%) | "
+            f"量 **{d['tot_wyi']:.2f}w亿**({d['delta_yi']:+.0f}亿) | "
+            f"涨{d['up']}/跌{d['down']}({d['red_pct']:.0f}%){th_txt}"
+        )
+    return lines
+
+
 def _build_step1_mainline_and_inst(
     quotes: dict[str, dict[str, Any]],
     lhb: dict[str, Any],
     state: dict[str, Any],
     date_iso: str,
+    rolling_5d: list[dict[str, Any]] | None = None,
+    wind_vanes: list[dict[str, Any]] | None = None,
 ) -> list[str]:
-    lines = ["### 1️⃣ 主线景气度 · 机构真金白银验钞 · 暗出排雷针"]
+    lines = ["**1️⃣ 主线景气度 · 近5日量价脉络 · 风向标与机构验钞**"]
     idx_parts: list[str] = []
     for sym, label in (
         ("000001.SH", "上证"),
@@ -162,10 +322,17 @@ def _build_step1_mainline_and_inst(
         amt_txt = f" | 两市 **{tot_amt:.0f}亿**" if tot_amt > 100 else ""
         breadth_txt = f" | 红盘 **{state.get('red')} 家**" if state.get("date") == date_iso and state.get("red") else ""
         lines.append(f"- **指数气象**：{' / '.join(idx_parts)}{amt_txt}{breadth_txt}")
+    lines.extend(_format_rolling_5d_lines(rolling_5d or []))
     etf_leaders = rank_deduplicated_theme_etfs(quotes, min_amt_yi=1.0, top_n=3)
     if etf_leaders:
         etf_txt = "、".join(f"[{r['theme']}]`{r['symbol']}`({r['pct']:+.2f}%/{r['amt_yi']:.0f}亿)" for r in etf_leaders)
         lines.append(f"- **去重主题 ETF 主航道**：{etf_txt}")
+    if wind_vanes:
+        vane_parts = []
+        for v in wind_vanes:
+            leaders_txt = "+".join(f"{x['name']}(封{x['fund_yi']:.1f}亿)" for x in v["leaders"][:2])
+            vane_parts.append(f"[{v['theme']}] {leaders_txt} 👉 锚定 `{v['etf_anchor']}` 及同主线 >=8亿中军")
+        lines.append(f"- 🌡️ **前排一字风向标温度计（看高做低·不排一字板）**：{'；'.join(vane_parts)}")
     if lhb["inst_buy"]:
         txt = "、".join(f"`{r['code'][:6]}`{r['name']}({r['inst_yi']:+.2f}亿)" for r in lhb["inst_buy"][:4])
         lines.append(f"- 🟢 **机构专用大额净买（验证主线长钱成色，非一日游）**：{txt}")
@@ -179,7 +346,7 @@ def _build_step1_mainline_and_inst(
 
 
 def _build_step2_wave_audit(date_iso: str, alert_log_path: Path) -> list[str]:
-    lines = ["### 2️⃣ 今日执行复核（波段筹码健康度 · 戒除盘中频繁乱动）"]
+    lines = ["**2️⃣ 今日执行复核（波段筹码健康度 · 戒除盘中频繁乱动）**"]
     counts = {"L4": 0, "L3": 0, "L2": 0}
     if alert_log_path.exists():
         for raw in alert_log_path.read_text(encoding="utf-8", errors="ignore").splitlines():
@@ -200,7 +367,12 @@ def _build_step3_holdings_wave_plan(
     holdings: dict[str, dict[str, Any]],
     quotes: dict[str, dict[str, Any]],
 ) -> list[str]:
-    lines = ["### 3️⃣ 在手持仓明日波段防守与移动保本剧本"]
+    slot_n = len(holdings)
+    lines = [
+        "**3️⃣ 在手持仓明日波段防守与移动保本剧本**",
+        f"- 🧭 **仓位与做T铁律**：总持仓严控 `<= 3 只`（当前 **{slot_n}/3** 仓），"
+        "贴分时均线放量拉升途中绝不手痒瞎做T卖飞，仅极端远离均线滞涨回落时高抛。",
+    ]
     if not holdings:
         return [*lines, "- 当前无隔夜持仓，全仓现金等待明日 `09:50` 主线均线回踩信号。"]
     for sym, info in holdings.items():
@@ -230,9 +402,14 @@ def _build_step4_mainline_pullbacks(
     watch_symbols: list[str],
     sell_blacklist: set[str],
     capital: tuple[float, float | None] | None,
+    wind_vanes: list[dict[str, Any]] | None = None,
 ) -> list[str]:
-    lines = ["### 4️⃣ 明日主线 ETF & 容量中军低吸备选（回踩区间 + 等风险股数）"]
-    etf_rows: list[tuple[float, str]] = []
+    lines = ["**4️⃣ 明日主线 ETF & 容量中军低吸备选（回踩区间 + 等风险股数）**"]
+    vane_themes = {str(v.get("theme") or "") for v in (wind_vanes or [])}
+    vane_etf_codes = {
+        code.strip() for v in (wind_vanes or []) for code in str(v.get("etf_anchor") or "").split("/") if code.strip()
+    }
+    etf_rows: list[tuple[tuple[int, float], str]] = []
     etf_pool = dict.fromkeys([*CORE_ETFS, *(sym for _, sym, _ in THEME_ETF_UNIVERSE)])
     for sym in etf_pool:
         if sym in holdings:
@@ -243,10 +420,12 @@ def _build_step4_mainline_pullbacks(
         last = m["last"]
         buy_lo, buy_hi, stop_px = last * 0.988, last * 0.998, last * 0.968
         sz = format_order_sizing_plan(sym, buy_lo, buy_hi, stop_px, capital, tier="CORE_ETF")
+        vane_hit = sym in vane_etf_codes or _ETF_THEME_NAME_MAP.get(sym, "") in vane_themes
+        vane_tag = " 🌡️风向标共振" if vane_hit else ""
         etf_rows.append(
             (
-                m["pct"] * 10 + min(m["amt_yi"], 100.0) * 0.1,
-                f"- 🅰️ **`{sym}` {m['name']}**（收 `{last:.3f}/{m['pct']:+.2f}%` 额{m['amt_yi']:.0f}亿）："
+                (int(vane_hit), m["pct"] * 10 + min(m["amt_yi"], 100.0) * 0.1),
+                f"- 🅰️ **`{sym}` {m['name']}**{vane_tag}（收 `{last:.3f}/{m['pct']:+.2f}%` 额{m['amt_yi']:.0f}亿）："
                 f"回踩建议买入区间 **`{buy_lo:.3f}~{buy_hi:.3f}`** | 🛑-3%止损 **{stop_px:.3f}**"
                 + (f" | {sz}" if sz else ""),
             )
@@ -255,7 +434,7 @@ def _build_step4_mainline_pullbacks(
     lines.extend([r[1] for r in etf_rows[:2]] or ["- 🅰️ 暂聚焦现有主线宽基回踩承接，明日再看 `09:50` 主航道扩散度。"])
 
     watch_set = {w[:6] for w in watch_symbols}
-    stock_rows: list[tuple[tuple[int, float], str]] = []
+    stock_rows: list[tuple[tuple[int, int, float], str]] = []
     for sym, q in quotes.items():
         code6 = sym[:6]
         if is_etf(sym) or sym in holdings or code6 in sell_blacklist:
@@ -283,15 +462,24 @@ def _build_step4_mainline_pullbacks(
         stop_pct = board_stop_pct(sym)
         stop_px = last * (1.0 - stop_pct / 100.0)
         sz = format_order_sizing_plan(sym, buy_lo, buy_hi, stop_px, capital, tier="CORE_STOCK")
+        sec = str(meta.get("sector") or "")
+        theme_hit = (
+            sec in vane_themes
+            or _SUBSECTOR_TO_MAINLINE.get(sec, "") in vane_themes
+            or ("算力" in vane_themes and sec in ("软件服务", "IT设备", "通信设备"))
+            or ("AI应用/软件" in vane_themes and sec in ("软件服务", "IT设备", "互联网", "文化传媒"))
+            or ("半导体/芯片" in vane_themes and sec in ("半导体", "元器件"))
+        )
         tag = (
             "⭐自选"
             if code6 in watch_set
             else ("🏆3日候选" if meta.get("funnel_tag") == "🏆3日候选连入" else "🏛️容量中军")
         )
+        vane_badge = " 🌡️风向标共振" if theme_hit else ""
         stock_rows.append(
             (
-                (int(code6 in watch_set), m["amt_yi"]),
-                f"- 🅱️ **[{tag}] `{sym}` {meta.get('name') or m['name']}**（收 `{last:.2f}/{m['pct']:+.2f}%` 额{m['amt_yi']:.1f}亿）："
+                (int(code6 in watch_set), int(theme_hit), m["amt_yi"]),
+                f"- 🅱️ **[{tag}] `{sym}` {meta.get('name') or m['name']}**{vane_badge}（收 `{last:.2f}/{m['pct']:+.2f}%` 额{m['amt_yi']:.1f}亿）："
                 f"禁追高开>2.5%，建议买入区间 **`{buy_lo:.2f}~{buy_hi:.2f}`** | 🛑-{stop_pct:g}%止损 **{stop_px:.2f}**"
                 + (f" | {sz}" if sz else ""),
             )
@@ -311,17 +499,21 @@ def build_evening_review_card(
     state: dict[str, Any],
     alert_log_path: Path = ALERT_LOG_PATH,
     capital: tuple[float, float | None] | None = None,
+    rolling_5d: list[dict[str, Any]] | None = None,
+    wind_vanes: list[dict[str, Any]] | None = None,
 ) -> tuple[str, str]:
     """Assemble the pure 4-step mainline & institutional-flow evening battle card."""
     title = f"🧭【18:05 主线验钞与明日波段计划】{date_iso} 机构主线+容量低吸"
     sections = [
-        *_build_step1_mainline_and_inst(quotes, lhb, state, date_iso),
+        *_build_step1_mainline_and_inst(quotes, lhb, state, date_iso, rolling_5d=rolling_5d, wind_vanes=wind_vanes),
         "",
         *_build_step2_wave_audit(date_iso, alert_log_path),
         "",
         *_build_step3_holdings_wave_plan(holdings, quotes),
         "",
-        *_build_step4_mainline_pullbacks(quotes, holdings, l2_map, watch_symbols, lhb["sell_blacklist"], capital),
+        *_build_step4_mainline_pullbacks(
+            quotes, holdings, l2_map, watch_symbols, lhb["sell_blacklist"], capital, wind_vanes=wind_vanes
+        ),
     ]
     return title, "\n".join(sections)
 
@@ -367,6 +559,8 @@ def main() -> None:
     l2_map = load_wyckoff_l2_map(args.trace)
     quotes = fetch_sina_ohlc_batch(_collect_target_symbols(holdings, l2_map, args.watch))
     lhb = fetch_dragon_tiger_summary(date_ymd)
+    rolling_5d = fetch_rolling_5d_tape(date_ymd)
+    wind_vanes = fetch_sector_wind_vanes(date_ymd)
     state = json.loads(STATE_PATH.read_text(encoding="utf-8")) if STATE_PATH.exists() else {}
     title, body = build_evening_review_card(
         date_iso,
@@ -377,6 +571,8 @@ def main() -> None:
         lhb,
         state,
         capital=parse_capital_spec(args.capital),
+        rolling_5d=rolling_5d,
+        wind_vanes=wind_vanes,
     )
     open_id = "" if args.dry_run else resolve_lark_open_id(args.user_id)
     msg_id = send_feishu_tiered_alert(title, body, level="L1", user_open_id=open_id, dry_run=args.dry_run)

@@ -4559,6 +4559,40 @@ def test_mainline_evening_review_excludes_speculative_streaks_and_filters_inst_d
         "sell_blacklist": {"300567"},
     }
     holdings = {"588000.SH": {"cost": 1.46, "stop": 1.41, "role": "ATK"}}
+    rolling_5d = [
+        {
+            "date": "20261126",
+            "sh_close": 3476.88,
+            "sh_pct": 0.01,
+            "zz_pct": -0.20,
+            "tot_wyi": 1.32,
+            "delta_yi": -660.0,
+            "up": 1766,
+            "down": 3642,
+            "red_pct": 33.0,
+            "themes": "半导体/芯片(+1.2%)",
+        },
+        {
+            "date": "20261130",
+            "sh_close": 3674.49,
+            "sh_pct": 1.89,
+            "zz_pct": 2.15,
+            "tot_wyi": 2.32,
+            "delta_yi": 3200.0,
+            "up": 4958,
+            "down": 525,
+            "red_pct": 89.0,
+            "themes": "半导体/芯片(+6.2%)·AI应用/软件(+7.3%)",
+        },
+    ]
+    wind_vanes = [
+        {
+            "theme": "半导体/芯片",
+            "etf_anchor": "588200.SH/512480.SH",
+            "total_fund_yi": 10.5,
+            "leaders": [{"code": "600520", "name": "前排风向标甲", "fund_yi": 10.5}],
+        }
+    ]
     title, body = er.build_evening_review_card(
         "2026-11-30",
         quotes,
@@ -4569,9 +4603,19 @@ def test_mainline_evening_review_excludes_speculative_streaks_and_filters_inst_d
         {"date": "2026-11-30", "red": 4500},
         alert_log_path=tmp_path / "missing.jsonl",
         capital=(50000.0, None),
+        rolling_5d=rolling_5d,
+        wind_vanes=wind_vanes,
     )
-    assert "1️⃣" in body and "4️⃣" in body and "连板" not in body and "股吧" not in body
+    from utils.feishu_report_card import report_card_template
+
+    assert "1️⃣" in body and "4️⃣" in body
+    assert "连板" not in body and "股吧" not in body and "禁止" not in body
+    assert report_card_template(title, body) != "red"
+    assert "近5日量能·广度·主线横向演变" in body and "2.32w亿" in body
+    assert "前排一字风向标温度计" in body and "看高做低" in body
+    assert "当前 **1/3** 仓" in body
     assert "300339" in body and "300567" in body.split("4️⃣")[0]
     assert "300567.SZ" not in body.split("4️⃣")[1]
-    assert "300003.SZ" in body.split("4️⃣")[1] and "建议买入区间" in body.split("4️⃣")[1] and "📦建议" in body.split("4️⃣")[1]
-    assert "588200.SH" in body.split("4️⃣")[1] and "588000.SH" in title or "主线验钞" in title
+    assert "300003.SZ" in body.split("4️⃣")[1] and "🌡️风向标共振" in body.split("4️⃣")[1]
+    assert "建议买入区间" in body.split("4️⃣")[1] and "📦建议" in body.split("4️⃣")[1]
+    assert "588200.SH" in body.split("4️⃣")[1] and "主线验钞" in title
