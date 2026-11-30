@@ -4093,3 +4093,127 @@ def test_policy_bazooka_telegraph_triggers_l2_alert() -> None:
     md, rec = hits[0]
     assert "L2 国家级重磅稳市定调" in md and rec["kind"] == "policy_bazooka"
     assert tc.detect_policy_bazooka_alerts(cooldowns=cds, now_ts=now_ts + 60, raw_items=raw) == []
+
+
+def test_post_surge_pullback_and_etf_prev_nav_premium_guard(tmp_path) -> None:
+    radar = _load_radar_module()
+    spec = importlib.util.spec_from_file_location("telegraph_catalysts", SCRIPT_PATH.parent / "telegraph_catalysts.py")
+    assert spec and spec.loader
+    tc = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(tc)
+
+    # 1) Heavy-volume post-surge day with flat open => POST_SURGE_PULLBACK (NOT CHIP_DUMP_LOCK)
+    bars_post = {
+        "399006.SZ": [
+            {"day": "d1", "open": 2210.0, "high": 2227.0, "low": 2155.0, "close": 2189.8, "volume": 1.5e10},
+            {"day": "d2", "open": 2202.8, "high": 2444.6, "low": 2199.2, "close": 2444.0, "volume": 2.4e10},
+        ],
+        "510300.SH": [
+            {"day": "d1", "open": 3.98, "high": 3.99, "low": 3.95, "close": 3.96, "volume": 8.6e8},
+            {"day": "d2", "open": 3.97, "high": 4.16, "low": 3.96, "close": 4.16, "volume": 3.0e9},
+        ],
+        "588000.SH": [
+            {"day": "d1", "open": 1.400, "high": 1.410, "low": 1.375, "close": 1.380, "volume": 1.0e10},
+            {
+                "day": "d2",
+                "open": 1.382,
+                "high": 1.454,
+                "low": 1.378,
+                "close": 1.447,
+                "volume": 1.1e10,
+                "prev_nav": 1.4229,
+            },
+        ],
+    }
+    q_flat = {
+        "399006.SZ": {"open": 2442.5, "prev_close": 2444.0, "last_price": 2455.0},
+        "000001.SH": {"open": 3600.5, "prev_close": 3606.5, "last_price": 3615.0},
+        "588000.SH": {
+            "symbol": "588000.SH",
+            "prev_close": 1.447,
+            "open": 1.448,
+            "last_price": 1.460,
+            "high": 1.465,
+            "low": 1.407,
+            "vwap": 1.438,
+            "amount": 67.0e8,
+            "ext": {"name": "科创50ETF华夏"},
+        },
+        "512480.SH": {
+            "symbol": "512480.SH",
+            "prev_close": 0.818,
+            "open": 0.820,
+            "last_price": 0.830,
+            "high": 0.833,
+            "low": 0.808,
+            "vwap": 0.818,
+            "amount": 18.0e8,
+            "ext": {"name": "半导体ETF"},
+        },
+        "512100.SH": {
+            "symbol": "512100.SH",
+            "prev_close": 2.464,
+            "open": 2.454,
+            "last_price": 2.495,
+            "high": 2.500,
+            "low": 2.450,
+            "vwap": 2.485,
+            "amount": 20.0e8,
+            "ext": {"name": "中证1000ETF南方"},
+        },
+    }
+    reg, banner = tc.evaluate_t1_chip_regime(q_flat, bars_post, red_ratio=0.64)
+    assert reg == "POST_SURGE_PULLBACK" and "大阳次日·只吸均线不追脉冲" in banner
+
+    # 2) Verify Friday closing premium +1.69% and NAV-adjusted gain +2.61%
+    nav_pct, prem_pct, badge = tc.compute_etf_nav_metrics(1.460, 1.447, bars_post["588000.SH"])
+    assert abs(prem_pct - 1.69) < 0.05 and abs(nav_pct - 2.61) < 0.05
+    assert "昨溢价+1.69%" in badge and "净值真涨+2.61%" in badge
+
+    # 3) At vd=+1.47%/+1.53%, strike card & theme summary must block chasing 588000/512480 (allow 512100 at +0.40%)
+    bars_post["512100.SH"] = [
+        {"day": "d1", "open": 2.40, "high": 2.42, "low": 2.38, "close": 2.40, "volume": 5.0e9},
+        {"day": "d2", "open": 2.41, "high": 2.468, "low": 2.39, "close": 2.464, "volume": 5.5e9, "prev_nav": 2.460},
+    ]
+    bars_post["512480.SH"] = [
+        {"day": "d1", "open": 0.78, "high": 0.79, "low": 0.77, "close": 0.78, "volume": 1.0e9},
+        {"day": "d2", "open": 0.78, "high": 0.822, "low": 0.78, "close": 0.818, "volume": 1.1e9, "prev_nav": 0.804},
+    ]
+    strike_hi = tc.build_intraday_main_force_strike_card(
+        q_flat, {}, daily_bars=bars_post, red_ratio=0.64, chip_regime=reg
+    )
+    assert "588000.SH" not in strike_hi and "512480.SH" not in strike_hi
+    assert "512100.SH" in strike_hi and "均线低吸分批区" in strike_hi
+    lead_md = tc.summarize_theme_etf_leadership(
+        q_flat, red_ratio=0.64, now_hm="10:00", chip_regime=reg, daily_bars=bars_post
+    )
+    assert "等回踩均线0.818低吸(禁追)" in lead_md and "昨溢价+1.74%" in lead_md
+
+    # 4) Once 588000 pulls back near VWAP (last=1.446 vs vwap=1.439, vd=+0.49%), pullback entry is allowed
+    q_flat["588000.SH"].update({"last_price": 1.446, "vwap": 1.439})
+    strike_pb = tc.build_intraday_main_force_strike_card(
+        q_flat, {}, daily_bars=bars_post, red_ratio=0.64, chip_regime=reg
+    )
+    assert "588000.SH" in strike_pb and "均线低吸分批区 1.439~1.451" in strike_pb
+
+    # 5) Washout first day remains enabled for morning entry
+    q_wash = {
+        "399006.SZ": {"open": 2180.0, "prev_close": 2183.0, "last_price": 2210.0},
+        "000001.SH": {"open": 3470.0, "prev_close": 3476.0, "last_price": 3500.0},
+    }
+    bars_wash = {
+        "399006.SZ": [
+            {"day": "d1", "open": 2280.0, "high": 2295.0, "low": 2220.0, "close": 2225.0, "volume": 1.6e10},
+            {"day": "d2", "open": 2220.0, "high": 2230.0, "low": 2175.0, "close": 2183.0, "volume": 1.5e10},
+            {"day": "d3", "open": 2180.0, "high": 2195.0, "low": 2168.0, "close": 2180.0, "volume": 1.4e10},
+        ],
+        "510300.SH": [
+            {"day": "d1", "open": 4.02, "high": 4.03, "low": 3.96, "close": 3.97, "volume": 2.0e9},
+            {"day": "d2", "open": 3.97, "high": 3.98, "low": 3.94, "close": 3.95, "volume": 1.9e9},
+            {"day": "d3", "open": 3.95, "high": 3.96, "low": 3.92, "close": 3.93, "volume": 1.8e9},
+        ],
+    }
+    reg_w, _ = tc.evaluate_t1_chip_regime(q_wash, bars_wash, red_ratio=0.55)
+    assert reg_w == "WASHOUT_FIRST_DAY"
+    # Avoid unused-var lint on radar loader
+    assert hasattr(radar, "_resolve_chip_context")

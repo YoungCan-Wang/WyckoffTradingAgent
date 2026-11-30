@@ -1354,7 +1354,11 @@ def build_late_day_decision_card(
             "🛑 **【14:40 尾盘明牌决策：今日不开新仓 · 留现金等分歧】**"
             f"（上证上影 {sh_m['upper_wick_pct']:.2f}% / 创业板上影 {cy_m['upper_wick_pct']:.2f}% > 1.2%，防尾盘冲高回落）"
         )
-    from telegraph_catalysts import check_etf_heavyweight_divergence, rank_deduplicated_theme_etfs
+    from telegraph_catalysts import (
+        check_etf_heavyweight_divergence,
+        compute_etf_nav_metrics,
+        rank_deduplicated_theme_etfs,
+    )
 
     raw_leaders = rank_deduplicated_theme_etfs(curr_quotes, min_amt_yi=1.5, top_n=6)
     top1_pct = raw_leaders[0]["pct"] if raw_leaders else 0.0
@@ -1374,14 +1378,18 @@ def build_late_day_decision_card(
     picked: list[tuple[float, float, str]] = []
     blocked_sub = False
     for item in cands:
-        m = compute_quote_metrics(curr_quotes.get(item["sym"], {}))
+        q = curr_quotes.get(item["sym"], {})
+        m = compute_quote_metrics(q)
         bars = (daily_bars or {}).get(item["sym"]) or []
         overhead = max((b["high"] for b in bars[:-1]), default=0.0) if len(bars) >= 2 else 0.0
         max_wick = 0.8 if (overhead > 0 and m and m["last"] >= overhead * 0.99) else 1.2
+        pre = float(q.get("prev_close") or 0.0)
+        nav_pct, prev_prem_pct, nav_badge = compute_etf_nav_metrics(m["last"], pre, bars) if m else (0.0, 0.0, "")
+        eff_pct = max(m["pct"], nav_pct) if (m and prev_prem_pct >= 0.45) else (m["pct"] if m else 0.0)
         if (
             not m
             or m["amt_yi"] < 1.5
-            or not (1.0 <= m["pct"] <= 6.5 and 0.0 <= m["vwap_dev"] <= 2.2 and m["upper_wick_pct"] <= max_wick)
+            or not (1.0 <= eff_pct <= 6.5 and 0.0 <= m["vwap_dev"] <= 2.2 and m["upper_wick_pct"] <= max_wick)
         ):
             continue
         if check_etf_heavyweight_divergence(item["sym"], item["label"], curr_quotes):
@@ -1393,11 +1401,11 @@ def build_late_day_decision_card(
         last = m["last"]
         line = (
             f"- **[{item['label']}] `{item['sym']}` {item['name']}**："
-            f"现价 **{last:.3f} ({m['pct']:+.2f}%)** | VWAP乖离 **{m['vwap_dev']:+.2f}%** | "
+            f"现价 **{last:.3f} ({m['pct']:+.2f}%)**{nav_badge} | VWAP乖离 **{m['vwap_dev']:+.2f}%** | "
             f"上影 {m['upper_wick_pct']:.2f}% | 额 {m['amt_yi']:.1f}亿 | "
             f"🛑-3%硬止损 **{last * 0.97:.3f}** | 🛡️+4%保本 **{last * 1.04:.3f}**"
         )
-        picked.append((m["pct"], m["amt_yi"], line))
+        picked.append((eff_pct, m["amt_yi"], line))
     picked.sort(key=lambda r: (r[0], r[1]), reverse=True)
     if not picked:
         if blocked_sub:
@@ -1418,15 +1426,21 @@ def _resolve_chip_context(
     fetch_bars: bool,
     daily_bars: dict[str, list[dict[str, Any]]] | None = None,
 ) -> tuple[str, str, dict[str, list[dict[str, Any]]]]:
-    from telegraph_catalysts import evaluate_t1_chip_regime, fetch_daily_chip_bars, rank_deduplicated_theme_etfs
+    from telegraph_catalysts import (
+        evaluate_t1_chip_regime,
+        fetch_daily_chip_bars,
+        fetch_etf_prev_navs,
+        rank_deduplicated_theme_etfs,
+    )
 
     bars_map = dict(daily_bars) if daily_bars is not None else {}
     if daily_bars is None and fetch_bars:
         etf_syms = [r["symbol"] for r in rank_deduplicated_theme_etfs(curr_quotes, min_amt_yi=0.5, top_n=6)]
-        bars_map = fetch_daily_chip_bars(
-            ["000001.SH", "399006.SZ", "510300.SH", "159915.SZ", "512100.SH", "588000.SH", *etf_syms],
-            today_str,
-        )
+        target_etfs = ["510300.SH", "159915.SZ", "512100.SH", "588000.SH", *etf_syms]
+        bars_map = fetch_daily_chip_bars(["000001.SH", "399006.SZ", *target_etfs], today_str)
+        for sym, nav in fetch_etf_prev_navs(target_etfs, today_str).items():
+            if bars_map.get(sym):
+                bars_map[sym][-1]["prev_nav"] = nav
     chip_regime, chip_banner = evaluate_t1_chip_regime(curr_quotes, bars_map, red_ratio=red_ratio)
     return chip_regime, chip_banner, bars_map
 
@@ -1451,7 +1465,9 @@ def _prepend_intraday_entry_cards(
         if washout_card:
             buckets["mainlines"].insert(0, washout_card)
     if chip_regime != "CHIP_DUMP_LOCK" and "09:50" <= now_hm < "14:35" and (red_ratio or 0.0) >= 0.58:
-        strike_card = build_strike_fn(curr_quotes, l2_map, daily_bars=daily_bars, red_ratio=red_ratio)
+        strike_card = build_strike_fn(
+            curr_quotes, l2_map, daily_bars=daily_bars, red_ratio=red_ratio, chip_regime=chip_regime
+        )
         if strike_card:
             buckets["mainlines"].insert(0, strike_card)
             if _check_cooldown(cooldowns, "L2:main_force_strike_open", ts, window=7200):

@@ -1376,6 +1376,80 @@ def fetch_daily_chip_bars(
     return {s: cached[s] for s in symbols if s in cached}
 
 
+_ETF_CODE_PREFIXES = ("51", "52", "56", "58", "15", "16")
+
+
+def fetch_etf_prev_navs(
+    symbols: list[str],
+    today_str: str,
+    cache_dir: Path | None = None,
+) -> dict[str, float]:
+    """Fetch previous-day official unit NAVs for ETFs from Sina fund feed with daily cache."""
+    etf_syms = [s for s in dict.fromkeys(symbols) if s[:2] in _ETF_CODE_PREFIXES]
+    if not etf_syms:
+        return {}
+    cache_file = (cache_dir or Path("/tmp")) / f"wyckoff_etf_nav_{today_str}.json"
+    cached: dict[str, float] = {}
+    if cache_file.exists():
+        try:
+            cached = {
+                k: float(v) for k, v in json.loads(cache_file.read_text(encoding="utf-8")).items() if float(v) > 0
+            }
+        except Exception:
+            cached = {}
+    if cache_dir is None and os.environ.get("PYTEST_CURRENT_TEST"):
+        return {s: cached[s] for s in etf_syms if s in cached}
+    missing = [s for s in etf_syms if s not in cached and len(s.partition(".")[0]) == 6]
+    if missing:
+        code_map = {f"f_{s[:6]}": s for s in missing}
+        try:
+            req = urllib.request.Request(
+                "https://hq.sinajs.cn/list=" + ",".join(code_map),
+                headers={"Referer": "https://finance.sina.com.cn"},
+            )
+            raw = urllib.request.urlopen(req, timeout=3.0).read().decode("gbk", errors="ignore")
+            updated = False
+            for line in raw.splitlines():
+                if '="' not in line:
+                    continue
+                lhs, _, rhs = line.partition('="')
+                key = lhs.rsplit("hq_str_", 1)[-1].strip()
+                sym = code_map.get(key)
+                parts = rhs.rsplit('"', 1)[0].split(",")
+                if not sym or len(parts) < 5:
+                    continue
+                nav = float(parts[1] or 0.0)
+                nav_date = parts[4].strip()
+                if nav > 0 and (not nav_date or nav_date < today_str):
+                    cached[sym] = nav
+                    updated = True
+            if updated:
+                cache_file.parent.mkdir(parents=True, exist_ok=True)
+                cache_file.write_text(json.dumps(cached, ensure_ascii=False), encoding="utf-8")
+        except Exception:
+            pass
+    return {s: cached[s] for s in etf_syms if s in cached}
+
+
+def compute_etf_nav_metrics(
+    last: float,
+    pre: float,
+    bars: list[dict[str, Any]] | None = None,
+    prev_nav: float | None = None,
+) -> tuple[float, float, str]:
+    """Return (nav_adjusted_pct, prev_close_premium_pct, badge) for ETFs using prior-day NAV."""
+    nav = prev_nav if (prev_nav and prev_nav > 0) else float((bars[-1].get("prev_nav") if bars else 0.0) or 0.0)
+    raw_pct = (last / pre - 1.0) * 100.0 if last > 0 and pre > 0 else 0.0
+    if nav <= 0 or last <= 0 or pre <= 0:
+        return raw_pct, 0.0, ""
+    prev_prem_pct = (pre / nav - 1.0) * 100.0
+    nav_pct = (last / nav - 1.0) * 100.0
+    if abs(prev_prem_pct) < 0.45:
+        return nav_pct, prev_prem_pct, ""
+    lbl = "昨溢价" if prev_prem_pct > 0 else "昨折价"
+    return nav_pct, prev_prem_pct, f" | {lbl}{prev_prem_pct:+.2f}%·净值真涨{nav_pct:+.2f}%"
+
+
 def _index_open_and_pct(curr_quotes: dict[str, dict[str, Any]], sym: str) -> tuple[float, float]:
     q = curr_quotes.get(sym) or {}
     last = float(q.get("last_price") or q.get("price") or 0.0)
@@ -1406,6 +1480,11 @@ def evaluate_t1_chip_regime(
             return (
                 "CHIP_DUMP_LOCK",
                 f"💣 **【T+1 筹码兑现禁买令】昨日指数低点反弹 +{t1_bounce:.1f}%{nt_note}，今早开盘 {cy_open if is_cy else sh_open:+.2f}%：14:35 前严禁开新仓接获利盘飞刀（只卖不买），唯一新仓评估锁死 14:40 换手洗透后！**",
+            )
+        if t1_bounce >= (3.0 if is_cy else 1.5):
+            return (
+                "POST_SURGE_PULLBACK",
+                f"⚖️ **【大阳次日·只吸均线不追脉冲】昨日指数低点反弹 +{t1_bounce:.1f}%（放量锁仓且今早平/低开 {cy_open if is_cy else sh_open:+.2f}%）：允许盘中出手但严禁追偏离均线 >+0.6% 的脉冲尖顶，一律等回踩分时均线低吸！**",
             )
         if len(bars) >= 3:
             prev_c, peak_h = bars[-2]["close"], max(b["high"] for b in bars[:-1])
@@ -1481,9 +1560,11 @@ def _pick_strike_equities(
     l2_map: dict[str, dict[str, Any]],
     top_n: int = 2,
     red_ratio: float | None = None,
+    chip_regime: str = "",
 ) -> list[str]:
     """Select clean multi-day L2+L3 / candidate / pre_breakout leaders with actionable buy bands."""
     strong_secs = _collect_strong_sectors(curr_quotes, l2_map)
+    vd_min, vd_max = (-0.25, 0.8) if chip_regime == "POST_SURGE_PULLBACK" else (0.0, 2.0)
     picks: list[tuple[tuple[int, int, int, int, int, float, float], str]] = []
     for sym, q in curr_quotes.items():
         if not _is_equity_symbol(sym, allow_bj=True):
@@ -1508,16 +1589,19 @@ def _pick_strike_equities(
         elastic = _is_20_or_30cm(sym)
         max_pct = 7.5 if elastic else 5.0
         if not (
-            1.2 <= pct <= max_pct and 0.0 <= vd <= 2.0 and wick <= 1.2 and _passes_board_liquidity(sym, amt_yi, 1.2)
+            1.2 <= pct <= max_pct
+            and vd_min <= vd <= vd_max
+            and wick <= 1.2
+            and _passes_board_liquidity(sym, amt_yi, 1.2)
         ):
             continue
         nm = meta.get("name") or (q.get("ext") or {}).get("name") or sym
         sec = str(meta.get("sector") or "")
         tag = "🏆3日候选" if is_3d else ("🚀突破前夜" if is_pre else "🎯候选池")
         zone_txt = (
-            f"🎯现价分批区 {vwap:.2f}~{vwap * 1.015:.2f}"
-            if vd <= 1.5
-            else f"🎯回踩挂单区 {vwap * 1.003:.2f}~{vwap * 1.013:.2f}(禁追>{vwap * 1.020:.2f})"
+            f"🎯现价均线分批区 {vwap:.2f}~{vwap * 1.008:.2f}"
+            if vd <= 0.8
+            else f"🎯回踩挂单分批区 {vwap * 1.002:.2f}~{vwap * 1.008:.2f}(禁现价追高)"
         )
         line = (
             f"- **[{tag}] `{sym}` {nm}** [{sec}]：现价 **{last:.2f} ({pct:+.2f}%)** | VWAP **{vwap:.2f}({vd:+.2f}%)** | "
@@ -1542,6 +1626,7 @@ def build_intraday_main_force_strike_card(
     l2_map: dict[str, dict[str, Any]],
     daily_bars: dict[str, list[dict[str, Any]]] | None = None,
     red_ratio: float | None = None,
+    chip_regime: str = "",
 ) -> str:
     """Issue immediate right-side strike picks once intraday breadth confirms >=58% attack."""
     if (red_ratio or 0.0) < 0.58:
@@ -1567,25 +1652,35 @@ def build_intraday_main_force_strike_card(
         vwap = _resolve_vwap(q, last)
         vd = (last / vwap - 1.0) * 100.0 if vwap > 0 else 0.0
         amt_yi = float(q.get("amount") or 0.0) / 1e8
-        if not (1.0 <= pct <= 5.5 and 0.0 <= vd <= 2.0 and amt_yi >= 1.2):
+        bars = (daily_bars or {}).get(item["sym"])
+        nav_pct, prev_prem_pct, nav_badge = compute_etf_nav_metrics(last, pre, bars)
+        eff_pct = max(pct, nav_pct) if prev_prem_pct >= 0.45 else pct
+        vd_min, vd_max = (-0.25, 0.6) if (chip_regime == "POST_SURGE_PULLBACK" or prev_prem_pct >= 0.8) else (0.0, 1.5)
+        if not (1.0 <= eff_pct <= 5.5 and vd_min <= vd <= vd_max and amt_yi >= 1.2):
             continue
-        if check_symbol_chip_overhang(last, (daily_bars or {}).get(item["sym"])):
+        if check_symbol_chip_overhang(last, bars) or check_etf_heavyweight_divergence(
+            item["sym"], item["theme"], curr_quotes
+        ):
             continue
-        if check_etf_heavyweight_divergence(item["sym"], item["theme"], curr_quotes):
-            continue
+        buy_zone = (
+            f"🎯均线低吸分批区 {vwap:.3f}~{vwap * 1.008:.3f}"
+            if vd <= 0.8
+            else f"🎯回踩均线分批区 {vwap:.3f}~{vwap * 1.008:.3f}(禁现价追高)"
+        )
         etf_lines.append(
             (
-                pct,
-                f"- **[{item['theme']}] `{item['sym']}` {item['name']}**：现价 **{last:.3f} ({pct:+.2f}%)** | VWAP **{vd:+.2f}%** | 🎯分批区 {vwap:.3f}~{vwap * 1.015:.3f} | 额 {amt_yi:.1f}亿 | 🛑-3%止损 **{last * 0.97:.3f}** | 🛡️+4%保本 **{last * 1.04:.3f}**",
+                eff_pct,
+                f"- **[{item['theme']}] `{item['sym']}` {item['name']}**：现价 **{last:.3f} ({pct:+.2f}%)**{nav_badge} | "
+                f"VWAP **{vd:+.2f}%** | {buy_zone} | 额 {amt_yi:.1f}亿 | 🛑-3%止损 **{last * 0.97:.3f}** | 🛡️+4%保本 **{last * 1.04:.3f}**",
             )
         )
     etf_lines.sort(reverse=True)
     picked = [row[1] for row in etf_lines[:2]] + _pick_strike_equities(
-        curr_quotes, l2_map, top_n=2, red_ratio=red_ratio
+        curr_quotes, l2_map, top_n=2, red_ratio=red_ratio, chip_regime=chip_regime
     )
     if not picked:
         return ""
-    return "**🚀 【盘中跟随主力即时出击卡：广度共振已确认·顺势跟庄不必死等尾盘】**\n" + "\n".join(picked)
+    return "**🚀 【盘中跟随主力即时出击卡：广度共振已确认·贴均线分批不追脉冲】**\n" + "\n".join(picked)
 
 
 def summarize_dividend_seesaw(curr_quotes: dict[str, dict[str, Any]], red_ratio: float | None = None) -> str:
@@ -1640,19 +1735,28 @@ def summarize_theme_etf_leadership(
     lines: list[str] = []
     for item in leaders:
         vd, pct = item["vwap_dev"], item["pct"]
-        chip_warn = check_symbol_chip_overhang(item["last"], (daily_bars or {}).get(item["symbol"]))
+        q = curr_quotes.get(item["symbol"]) or {}
+        pre = float(q.get("prev_close") or 0.0)
+        vwap = _resolve_vwap(q, item["last"])
+        bars = (daily_bars or {}).get(item["symbol"])
+        nav_pct, prev_prem_pct, nav_badge = compute_etf_nav_metrics(item["last"], pre, bars)
+        eff_pct = max(pct, nav_pct) if prev_prem_pct >= 0.45 else pct
+        chip_warn = check_symbol_chip_overhang(item["last"], bars)
         hw_warn = check_etf_heavyweight_divergence(item["symbol"], item["theme"], curr_quotes)
-        if vd > 2.5 or pct > 4.5:
+        if vd > 2.5 or eff_pct > 4.5:
             zone = "⛔偏离过高禁追·等次日回踩"
         elif (not now_hm or now_hm < "14:35") and (chip_regime == "CHIP_DUMP_LOCK" or chip_warn):
             zone = f"{chip_warn or '💣T+1筹码兑现锁死'}·禁早盘追买(等14:40)"
         elif hw_warn:
             zone = f"{hw_warn}·禁买错配ETF"
+        elif (chip_regime == "POST_SURGE_PULLBACK" or prev_prem_pct >= 0.8) and vd > 0.6:
+            reason = "大阳次日" if chip_regime == "POST_SURGE_PULLBACK" else "昨溢价未消"
+            zone = f"⏳{reason}·等回踩均线{vwap:.3f}低吸(禁追)"
         elif (
             chip_regime == "WASHOUT_FIRST_DAY"
             and "09:45" <= now_hm <= "10:35"
             and (red_ratio is None or red_ratio >= 0.48)
-            and 0.8 <= pct <= 3.8
+            and 0.8 <= eff_pct <= 3.8
             and 0.0 <= vd <= 1.6
         ):
             zone = f"🌱冰点出清早盘先手·🎯黄金低偏离起涨窗(止损{item['last'] * 0.97:.3f})"
@@ -1660,16 +1764,21 @@ def summarize_theme_etf_leadership(
             chip_regime != "CHIP_DUMP_LOCK"
             and now_hm >= "09:50"
             and (red_ratio or 0.0) >= 0.58
-            and 1.0 <= pct <= 4.2
-            and 0.0 <= vd <= 1.8
+            and 1.0 <= eff_pct <= 4.2
+            and -0.25 <= vd <= (0.6 if chip_regime == "POST_SURGE_PULLBACK" else 1.5)
         ):
             zone = f"🚀主力共振·🎯黄金低偏离起涨窗(出击止损{item['last'] * 0.97:.3f})"
-        elif (red_ratio is None or red_ratio >= 0.38) and now_hm >= "09:50" and 1.0 <= pct <= 3.5 and 0.0 <= vd <= 1.6:
+        elif (
+            (red_ratio is None or red_ratio >= 0.38)
+            and now_hm >= "09:50"
+            and 1.0 <= eff_pct <= 3.5
+            and 0.0 <= vd <= 1.2
+        ):
             zone = "🎯黄金低偏离起涨窗"
         else:
             zone = "👀均线上观察"
         lines.append(
-            f"- **[{item['theme']}] `{item['symbol']}` {item['name']}**：现价 **{item['last']:.3f} ({pct:+.2f}%)** | "
+            f"- **[{item['theme']}] `{item['symbol']}` {item['name']}**：现价 **{item['last']:.3f} ({pct:+.2f}%)**{nav_badge} | "
             f"VWAP乖离 **{vd:+.2f}%** | 额 {item['amt_yi']:.2f}亿 | {zone}"
         )
     return "**🏆 去重主题 ETF 主航道（同赛道仅留流动性龙头）**\n" + "\n".join(lines)
