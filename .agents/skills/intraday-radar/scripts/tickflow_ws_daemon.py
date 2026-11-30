@@ -40,7 +40,11 @@ from intraday_radar import (  # noqa: E402
 from telegraph_catalysts import (  # noqa: E402
     NATIONAL_TEAM_20_ETFS,
     THEME_ETF_UNIVERSE,
+    _passes_board_liquidity,
+    board_limit_scale,
+    board_stop_pct,
     format_order_sizing_plan,
+    is_intraday_chip_healthy,
     parse_capital_spec,
 )
 
@@ -76,8 +80,12 @@ WHIP_INDICES = (
 BELLWETHER_EQUITIES = (
     "300308.SZ",
     "300502.SZ",
+    "300339.SZ",
     "688256.SH",
     "688981.SH",
+    "688041.SH",
+    "688012.SH",
+    "688008.SH",
     "002371.SZ",
     "300750.SZ",
     "300059.SZ",
@@ -407,29 +415,42 @@ def _eval_core_breakouts(
         if not in_core:
             continue
         m = compute_quote_metrics(q)
-        if not m or m["amt_yi"] < 1.0 or not (0.0 <= m["vwap_dev"] <= 2.5 and m["upper_wick_pct"] <= 1.2):
+        if not m or not _passes_board_liquidity(sym, m["amt_yi"], 1.0):
+            continue
+        scale = board_limit_scale(sym)
+        vwap_outer = 2.5 if scale == 1.0 else (3.0 if scale == 2.0 else 3.5)
+        if not (
+            0.0 <= m["vwap_dev"] <= vwap_outer and is_intraday_chip_healthy(q, m["last"], m["prev_close"], m["vwap"])
+        ):
             continue
         nm = meta.get("name") or (q.get("ext") or {}).get("name") or sym
         sec = meta.get("sector") or "自选"
         anchor = _oldest_within_window(ring_buf.get(sym), now_ts)
         d_pct = (m["pct"] - anchor[1]) if anchor is not None else 0.0
+        fast_vwap_cap = 1.8 if scale <= 2.0 else 2.4
+        fast_open_cap = 3.0 if scale == 1.0 else (4.2 if scale == 2.0 else 5.5)
         fast_hit = (
             anchor is not None
             and d_pct >= 2.0
             and m["pct"] >= 1.0
-            and 0.0 <= m["vwap_dev"] <= 1.8
-            and m["open_pct"] <= 3.0
+            and 0.0 <= m["vwap_dev"] <= fast_vwap_cap
+            and m["open_pct"] <= fast_open_cap
             and (is_watch or float(meta.get("rps") or 0.0) <= 88.0)
         )
-        watch_hit = is_watch and m["pct"] >= 3.5 and m["upper_wick_pct"] <= 1.0
+        watch_hit = (
+            is_watch
+            and m["pct"] >= 3.5
+            and is_intraday_chip_healthy(q, m["last"], m["prev_close"], m["vwap"], min_retention=0.70)
+        )
+        stop_pct = board_stop_pct(sym)
         if fast_hit and _check_cooldown(cooldowns, f"L2:ws_breakout:{sym}", now_ts, window=3600):
             buy_lo, buy_hi = m["vwap"], max(m["vwap"] * 1.012, m["last"])
-            stop_px = m["last"] * 0.97
+            stop_px = m["last"] * (1.0 - stop_pct / 100.0)
             size_txt = format_order_sizing_plan(sym, buy_lo, buy_hi, stop_px, capital, tier="CORE_STOCK")
             size_part = f" | {size_txt}" if size_txt else ""
             lines.append(
                 f"- 🎯 **【WS 3m核心点火】`{sym}` {nm}** [{sec}]：3m拉升 **{d_pct:+.2f}%** → **{m['last']:.2f} ({m['pct']:+.2f}%)** | "
-                f"🎯建议买入区间 {buy_lo:.2f}~{buy_hi:.2f} | VWAP {m['vwap_dev']:+.2f}% | 额 {m['amt_yi']:.1f}亿 | 🛑止损 {stop_px:.2f}{size_part}"
+                f"🎯建议买入区间 {buy_lo:.2f}~{buy_hi:.2f} | VWAP {m['vwap_dev']:+.2f}% | 额 {m['amt_yi']:.1f}亿 | 🛑-{stop_pct:g}%止损 {stop_px:.2f}{size_part}"
             )
             recs.append(
                 {"ts": now_ts, "level": "L2", "kind": "ws_core_breakout", "symbol": sym, "d_pct_3m": round(d_pct, 2)}
@@ -437,12 +458,12 @@ def _eval_core_breakouts(
             focus.append(f"核心点火 {nm}({m['pct']:+.1f}%)")
         elif watch_hit and _check_cooldown(cooldowns, f"L2:ws_watch_strong:{sym}", now_ts, window=3600):
             buy_lo, buy_hi = m["vwap"], max(m["vwap"] * 1.012, m["last"])
-            stop_px = m["last"] * 0.97
+            stop_px = m["last"] * (1.0 - stop_pct / 100.0)
             size_txt = format_order_sizing_plan(sym, buy_lo, buy_hi, stop_px, capital, tier="SATELLITE")
             size_part = f" | {size_txt}" if size_txt else ""
             lines.append(
                 f"- ⭐ **【自选突破走强】`{sym}` {nm}** [{sec}]：现涨 **{m['last']:.2f} ({m['pct']:+.2f}%)** | "
-                f"🎯建议买入区间 {buy_lo:.2f}~{buy_hi:.2f} | VWAP {m['vwap_dev']:+.2f}% | 上影 {m['upper_wick_pct']:.2f}% | 额 {m['amt_yi']:.1f}亿{size_part}"
+                f"🎯建议买入区间 {buy_lo:.2f}~{buy_hi:.2f} | VWAP {m['vwap_dev']:+.2f}% | 🛑-{stop_pct:g}%止损 {stop_px:.2f} | 额 {m['amt_yi']:.1f}亿{size_part}"
             )
             recs.append(
                 {"ts": now_ts, "level": "L2", "kind": "ws_watch_strong", "symbol": sym, "pct": round(m["pct"], 2)}
@@ -514,20 +535,29 @@ def _build_dip_ambush_lines(
         if not is_core:
             continue
         m = compute_quote_metrics(q)
-        if not m or not (1.2 <= m["pct"] <= 5.5 and 0.0 <= m["vwap_dev"] <= 2.0 and m["amt_yi"] >= 1.2):
+        scale = board_limit_scale(sym)
+        pct_cap = 5.5 if scale == 1.0 else (9.5 if scale == 2.0 else 13.5)
+        vwap_cap = 2.0 if scale == 1.0 else (2.5 if scale == 2.0 else 3.0)
+        if not m or not (
+            1.2 <= m["pct"] <= pct_cap
+            and 0.0 <= m["vwap_dev"] <= vwap_cap
+            and _passes_board_liquidity(sym, m["amt_yi"], 1.2)
+            and is_intraday_chip_healthy(q, m["last"], m["prev_close"], m["vwap"])
+        ):
             continue
         anc = _oldest_within_window(ring_buf.get(sym), now_ts)
         if anc is not None and (m["pct"] - anc[1]) < -0.35:
             continue
         nm = meta.get("name") or (q.get("ext") or {}).get("name") or sym
-        buy_lo, buy_hi = m["vwap"] * 1.002, m["vwap"] * 1.013
-        stop_px = m["last"] * 0.97
+        buy_lo, buy_hi = m["vwap"] * 1.002, m["vwap"] * (1.013 if scale == 1.0 else 1.016)
+        stop_pct = board_stop_pct(sym)
+        stop_px = m["last"] * (1.0 - stop_pct / 100.0)
         size_txt = format_order_sizing_plan(sym, buy_lo, buy_hi, stop_px, capital, tier="SATELLITE")
         size_part = f" | {size_txt}" if size_txt else ""
         line = (
             f"- 🎯 **【急杀抗跌·健康回踩挂单窗】`{sym}` {nm}**：现 **{m['last']:.2f} ({m['pct']:+.2f}%)** "
             f"逆指数守均线 **{m['vwap']:.2f}** → **低吸区 {buy_lo:.2f}~{buy_hi:.2f}**"
-            f"（禁追 >{m['vwap'] * 1.020:.2f} | 🛑止损 {stop_px:.2f}）{size_part}"
+            f"（禁追 >{m['vwap'] * (1.020 if scale == 1.0 else 1.026):.2f} | 🛑-{stop_pct:g}%止损 {stop_px:.2f}）{size_part}"
         )
         cands.append(((int(is_w), int(meta.get("streak_days") or 0), -abs(m["vwap_dev"] - 0.8)), line))
     cands.sort(reverse=True)

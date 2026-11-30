@@ -4362,3 +4362,98 @@ def test_capital_order_sizing_across_strike_late_and_ws_cards(tmp_path) -> None:
         capital=cap,
     )
     assert "建议买入区间" in ws_body and "📦建议" in ws_body
+
+
+def test_board_aware_chip_health_and_equal_risk_sizing() -> None:
+    import sys
+    from collections import deque
+
+    sys.path.insert(0, str(SCRIPT_PATH.parent))
+    import telegraph_catalysts as tc
+
+    ws_mod = _load_ws_daemon_module()
+    # 1) Intraday retention (CLV >= 65%) rejects weak 10cm fade despite small absolute wick (1.18% <= 1.2%)
+    weak_fade = {"prev_close": 10.0, "open": 10.0, "low": 10.0, "high": 10.15, "last_price": 10.03}
+    assert not tc.is_intraday_chip_healthy(weak_fade, 10.03, 10.0, 10.02)
+
+    # 2) Strong 20cm & 30cm lock-ups with >1.2% pullback from intraday peak pass due to high CLV
+    star_lock = {
+        "symbol": "688012.SH",
+        "prev_close": 100.0,
+        "open": 101.0,
+        "low": 100.8,
+        "high": 108.5,
+        "last_price": 107.0,
+        "amount": 5e8,
+        "volume": 5e8 / 105.0,
+    }
+    bj_lock = {
+        "symbol": "920001.BJ",
+        "prev_close": 20.0,
+        "open": 20.3,
+        "low": 20.2,
+        "high": 22.4,
+        "last_price": 22.04,
+        "amount": 3.2e8,
+        "volume": 3.2e8 / 21.60,
+    }
+    assert tc.is_intraday_chip_healthy(star_lock, 107.0, 100.0, 105.0)
+    assert tc.is_intraday_chip_healthy(bj_lock, 22.04, 20.0, 21.60)
+
+    l2_map = {
+        "688012": {
+            "name": "中微样本",
+            "sector": "半导体",
+            "rps": 72.0,
+            "stage": "候选池已捕获",
+            "funnel_tag": "🏆3日候选连入",
+        },
+        "920001": {
+            "name": "北交样本",
+            "sector": "元件",
+            "rps": 68.0,
+            "stage": "候选池已捕获",
+            "funnel_tag": "🏆3日候选连入",
+        },
+    }
+    picks = tc._pick_strike_equities(
+        {"688012.SH": star_lock, "920001.BJ": bj_lock},
+        l2_map,
+        top_n=2,
+        red_ratio=0.72,
+        capital=(40000.0, None),
+    )
+    joined = "\n".join(picks)
+    assert "688012.SH" in joined and "-4.5%止损" in joined
+    assert "920001.BJ" in joined and "-6%止损" in joined
+
+    dip_lines = ws_mod._build_dip_ambush_lines(
+        {"688012.SH": star_lock, "920001.BJ": bj_lock},
+        {"688012.SH": deque([(1000.0, 6.8, 4.9)]), "920001.BJ": deque([(1000.0, 10.0, 3.1)])},
+        {},
+        l2_map,
+        set(),
+        1030.0,
+        capital=(40000.0, None),
+    )
+    dip_txt = "\n".join(dip_lines)
+    assert "688012.SH" in dip_txt and "920001.BJ" in dip_txt and "-6%止损" in dip_txt
+
+    # 3) Daily T-1 trapped needle vs healthy 20cm lock-up, plus STAR 200-share stretch sizing
+    needle_bars = [
+        {"day": "d1", "open": 20.0, "high": 20.5, "low": 19.8, "close": 20.2, "volume": 1e6},
+        {"day": "d2", "open": 20.4, "high": 22.8, "low": 20.3, "close": 20.8, "volume": 2.2e6},
+    ]
+    assert "昨放量长上影套牢针" in tc.check_symbol_chip_overhang(21.0, needle_bars, "300003.SZ")
+    assert (
+        tc.check_symbol_chip_overhang(
+            107.0,
+            [
+                {"open": 98, "high": 100, "low": 97, "close": 99, "volume": 1e6},
+                {"open": 99, "high": 100.5, "low": 99, "close": 100, "volume": 1.1e6},
+            ],
+            "688012.SH",
+        )
+        == ""
+    )
+    assert "200股" in tc.format_order_sizing_plan("688001.SH", 49.0, 50.0, 47.75, (40000.0, None))

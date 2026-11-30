@@ -1276,7 +1276,7 @@ def scan_next_day_lps_pullbacks(
     anchor_date = str(payload.get("trade_date") or "")
     if not anchor_date or anchor_date >= today_str:
         return ""
-    from telegraph_catalysts import check_symbol_chip_overhang, format_order_sizing_plan
+    from telegraph_catalysts import board_stop_pct, check_symbol_chip_overhang, format_order_sizing_plan
 
     hits: list[str] = []
     for item in payload.get("anchors") or []:
@@ -1284,7 +1284,7 @@ def scan_next_day_lps_pullbacks(
         m = compute_quote_metrics(curr_quotes.get(sym, {}))
         if not m:
             continue
-        if daily_bars and check_symbol_chip_overhang(m["last"], daily_bars.get(sym)):
+        if daily_bars and check_symbol_chip_overhang(m["last"], daily_bars.get(sym), sym):
             continue
         dpct = (m["pct"] - float((prev_q.get(sym) or {}).get("pct") or 0.0)) if has_baseline else 0.0
         vd = m["vwap_dev"]
@@ -1299,7 +1299,7 @@ def scan_next_day_lps_pullbacks(
             vwap_p = m["vwap"]
             buy_lo, buy_hi = vwap_p, vwap_p * 1.008
             fmt = ".3f" if is_etf(sym) else ".2f"
-            stop_px = m["last"] * 0.97
+            stop_px = m["last"] * (1.0 - board_stop_pct(sym) / 100.0)
             tier = "CORE_ETF" if is_etf(sym) else "CORE_STOCK"
             size_txt = format_order_sizing_plan(sym, buy_lo, buy_hi, stop_px, capital, tier=tier)
             size_part = f" | {size_txt}" if size_txt else ""
@@ -1321,7 +1321,7 @@ def _format_rs_late_picks(
 ) -> list[str]:
     if not l2_map:
         return []
-    from telegraph_catalysts import _resolve_vwap, format_order_sizing_plan, rank_intraday_rs_leaders
+    from telegraph_catalysts import _resolve_vwap, board_stop_pct, format_order_sizing_plan, rank_intraday_rs_leaders
 
     out: list[str] = []
     for r in rank_intraday_rs_leaders(curr_quotes, l2_map, top_n=top_n):
@@ -1329,14 +1329,15 @@ def _format_rs_late_picks(
         vwap = _resolve_vwap(curr_quotes.get(r["symbol"]) or {}, last)
         buy_lo = max(vwap, last * 0.995)
         buy_hi = max(buy_lo, last * 1.003)
-        stop_px = last * 0.97
+        stop_pct = board_stop_pct(r["symbol"])
+        stop_px = last * (1.0 - stop_pct / 100.0)
         size_txt = format_order_sizing_plan(r["symbol"], buy_lo, buy_hi, stop_px, capital, tier="SATELLITE")
         size_part = f" | {size_txt}" if size_txt else ""
         out.append(
             f"- **[{r['tag']}·{r['sector']}] `{r['symbol']}` {r['name']}**："
             f"现价 **{last:.2f} ({r['pct']:+.2f}%)** | 🎯建议买入区间 **{buy_lo:.2f}~{buy_hi:.2f}** | "
             f"VWAP乖离 **{r['vwap_dev']:+.2f}%** | 上影 {r['upper_wick_pct']:.2f}% | 额 {r['amt_yi']:.1f}亿 | "
-            f"🛑-3%硬止损 **{stop_px:.2f}** | 🛡️+4%保本 **{last * 1.04:.2f}**{size_part}"
+            f"🛑-{stop_pct:g}%硬止损 **{stop_px:.2f}** | 🛡️+4%保本 **{last * 1.04:.2f}**{size_part}"
         )
     return out
 

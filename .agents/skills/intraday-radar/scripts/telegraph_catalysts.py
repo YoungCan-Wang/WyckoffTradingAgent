@@ -348,6 +348,46 @@ def _passes_board_liquidity(sym: str, amt_yi: float, base_min_yi: float) -> bool
     return amt_yi >= (max(base_min_yi, 2.5) if sym.endswith(".BJ") else base_min_yi)
 
 
+def board_limit_scale(sym: str) -> float:
+    """Return 1.0 (10cm/ETF), 2.0 (20cm ChiNext/STAR), or 3.0 (30cm BSE) from exchange limit rules."""
+    code6 = sym.split(".", 1)[0]
+    if code6.startswith(("51", "56", "58", "159")):
+        return 1.0
+    if sym.endswith(".BJ") or code6[:2] in ("92", "83", "87", "88", "43"):
+        return 3.0
+    return 2.0 if code6[:2] in ("30", "68") else 1.0
+
+
+def board_stop_pct(sym: str) -> float:
+    """Scale hard stop width by board volatility (3% / 4.5% / 6%)."""
+    scale = board_limit_scale(sym)
+    return 6.0 if scale >= 3.0 else (4.5 if scale >= 2.0 else 3.0)
+
+
+def is_intraday_chip_healthy(
+    q: dict[str, Any],
+    last: float,
+    pre: float,
+    vwap: float,
+    *,
+    min_retention: float = 0.65,
+) -> bool:
+    """Require true green/open support, VWAP control, and top-zone close retention."""
+    if last <= 0 or pre <= 0:
+        return False
+    open_p = float(q.get("open") or pre)
+    high_p = max(float(q.get("high") or last), last, open_p)
+    raw_low = float(q.get("low") or 0.0)
+    low_p = min(raw_low, last, open_p) if raw_low > 0 else min(open_p, pre, last)
+    if last < open_p * 0.998 or (vwap > 0 and last < vwap * 0.9975):
+        return False
+    base = min(low_p, pre)
+    span = high_p - base
+    retention = (last - base) / span if span > 1e-6 else 1.0
+    wick_pct = (high_p - last) / high_p * 100.0 if high_p > 0 else 0.0
+    return retention >= min_retention or wick_pct <= 0.8
+
+
 POLICY_MEETING_ANCHORS: tuple[str, ...] = ("国务院常务会议", "国常会", "政治局会议", "中央金融工作会议")
 POLICY_MARKET_ANCHORS: tuple[str, ...] = (
     "资本市场",
@@ -1509,16 +1549,23 @@ def evaluate_t1_chip_regime(
     return "NEUTRAL", ""
 
 
-def check_symbol_chip_overhang(last: float, bars: list[dict[str, Any]] | None) -> str:
+def check_symbol_chip_overhang(last: float, bars: list[dict[str, Any]] | None, sym: str = "") -> str:
     if not bars or last <= 0:
         return ""
+    scale = board_limit_scale(sym) if sym else 1.0
     t1, prior = bars[-1], bars[:-1]
     gain_24h = (last / max(t1["low"], 1e-6) - 1.0) * 100.0
     avg_vol = (sum(b["volume"] for b in prior) / len(prior)) if prior else 0.0
     vol_ratio = (t1["volume"] / avg_vol) if avg_vol > 0 else 1.0
+    t1_span = float(t1["high"]) - float(t1["low"])
+    if avg_vol > 0 and vol_ratio >= 1.6 and t1_span > float(t1["close"]) * 0.02 * scale:
+        t1_pos = (float(t1["close"]) - float(t1["low"])) / t1_span
+        if t1_pos < 0.45 and last <= float(t1["high"]) * 1.01:
+            return f"💣昨放量长上影套牢针({float(t1['high']):.2f})"
     overhead = max((b["high"] for b in prior), default=0.0)
     hit_overhead = overhead > 0 and t1["close"] < overhead * 0.992 and overhead * 0.988 <= last <= overhead * 1.03
-    if gain_24h >= 6.5 and vol_ratio >= 1.25:
+    gain_cap = 6.5 if scale == 1.0 else (11.5 if scale == 2.0 else 16.0)
+    if gain_24h >= gain_cap and vol_ratio >= 1.25:
         return f"💣T+1获利盘+{gain_24h:.1f}%{'+撞前高' + format(overhead, '.3f') if hit_overhead else ''}"
     return f"💣撞前高套牢峰{overhead:.3f}" if hit_overhead else ""
 
@@ -1550,23 +1597,31 @@ def format_order_sizing_plan(
     capital: tuple[float, float | None] | None,
     tier: str = "CORE_STOCK",
 ) -> str:
-    """Return lot-rounded share/unit sizing capped by position tier and optional free cash."""
+    """Return equal-risk, lot-rounded share/unit sizing scaled by board volatility."""
     if not capital or capital[0] <= 0 or entry_high <= 0:
         return ""
     total_eq, free_cash = capital
-    ratio = _TIER_CAPITAL_RATIO.get(tier, 0.25)
-    budget = total_eq * ratio
-    if free_cash is not None:
-        budget = min(budget, max(0.0, free_cash * 0.98))
     code6 = sym.split(".", 1)[0]
     is_fund = code6.startswith(("51", "56", "58", "159"))
     is_star = (not is_fund) and code6.startswith("688")
+    scale = 1.0 if is_fund else board_limit_scale(sym)
+    base_ratio = _TIER_CAPITAL_RATIO.get(tier, 0.25)
+    ratio = base_ratio if is_fund else (base_ratio if scale == 1.0 else base_ratio * (0.76 if scale == 2.0 else 0.56))
+    budget = total_eq * ratio
+    if free_cash is not None:
+        budget = min(budget, max(0.0, free_cash * 0.98))
     min_qty = 200 if is_star else 100
     unit = "份" if is_fund else "股"
     rt_fee = 0.0005 if is_fund else 0.00202
     max_units = int(budget // entry_high)
     if is_star and max_units < 200:
-        return f"⚠️预算{budget:.0f}元不足科创200股门槛({entry_high * 200:.0f}元)，改买科创/行业ETF"
+        stretch_cap = total_eq * 0.30
+        if free_cash is not None:
+            stretch_cap = min(stretch_cap, max(0.0, free_cash * 0.98))
+        if entry_high * 200 <= stretch_cap:
+            max_units = 200
+        else:
+            return f"⚠️预算{stretch_cap:.0f}元不足科创200股门槛({entry_high * 200:.0f}元)，改买科创/行业ETF"
     if max_units < min_qty:
         return f"⚠️单手{entry_high * 100:.0f}元超单笔风控上限{budget:.0f}元，改买同主线ETF"
     qty = (max_units // 100) * 100
@@ -1622,9 +1677,8 @@ def _pick_strike_equities(
     chip_regime: str = "",
     capital: tuple[float, float | None] | None = None,
 ) -> list[str]:
-    """Select clean multi-day L2+L3 / candidate / pre_breakout leaders with actionable buy bands."""
+    """Select clean multi-day L2+L3 / candidate / pre_breakout leaders with board-scaled chip health."""
     strong_secs = _collect_strong_sectors(curr_quotes, l2_map)
-    vd_min, vd_max = (-0.25, 0.8) if chip_regime == "POST_SURGE_PULLBACK" else (0.0, 2.0)
     picks: list[tuple[tuple[int, int, int, int, int, float, float], str]] = []
     for sym, q in curr_quotes.items():
         if not _is_equity_symbol(sym, allow_bj=True):
@@ -1643,15 +1697,19 @@ def _pick_strike_equities(
         pct = (last / pre - 1.0) * 100.0
         vwap = _resolve_vwap(q, last)
         vd = (last / vwap - 1.0) * 100.0 if vwap > 0 else 0.0
-        high = float(q.get("high") or last)
-        wick = ((high - last) / pre * 100.0) if high >= last else 0.0
         amt_yi = float(q.get("amount") or 0.0) / 1e8
-        elastic = _is_20_or_30cm(sym)
-        max_pct = 7.5 if elastic else 5.0
+        scale = board_limit_scale(sym)
+        min_pct, max_pct = (1.2, 5.0) if scale == 1.0 else ((1.5, 9.0) if scale == 2.0 else (2.0, 12.5))
+        vd_min = -0.25 if chip_regime == "POST_SURGE_PULLBACK" else 0.0
+        vd_max = (
+            (0.8 if scale == 1.0 else (1.1 if scale == 2.0 else 1.4))
+            if chip_regime == "POST_SURGE_PULLBACK"
+            else (2.0 if scale == 1.0 else (2.5 if scale == 2.0 else 3.0))
+        )
         if not (
-            1.2 <= pct <= max_pct
+            min_pct <= pct <= max_pct
             and vd_min <= vd <= vd_max
-            and wick <= 1.2
+            and is_intraday_chip_healthy(q, last, pre, vwap)
             and _passes_board_liquidity(sym, amt_yi, 1.2)
         ):
             continue
@@ -1659,8 +1717,9 @@ def _pick_strike_equities(
         sec = str(meta.get("sector") or "")
         tag = "🏆3日候选" if is_3d else ("🚀突破前夜" if is_pre else "🎯候选池")
         buy_lo = vwap if vd <= 0.8 else vwap * 1.002
-        buy_hi = vwap * 1.008
-        stop_px = last * 0.97
+        buy_hi = vwap * (1.008 if scale == 1.0 else 1.012)
+        stop_pct = board_stop_pct(sym)
+        stop_px = last * (1.0 - stop_pct / 100.0)
         zone_txt = (
             f"🎯均线低吸分批区 {buy_lo:.2f}~{buy_hi:.2f}"
             if vd <= 0.8
@@ -1670,13 +1729,13 @@ def _pick_strike_equities(
         size_part = f" | {size_txt}" if size_txt else ""
         line = (
             f"- **[{tag}] `{sym}` {nm}** [{sec}]：现价 **{last:.2f} ({pct:+.2f}%)** | VWAP **{vwap:.2f}({vd:+.2f}%)** | "
-            f"{zone_txt} | 额 {amt_yi:.1f}亿 | 🛑-3%止损 **{stop_px:.2f}** | 🛡️+4%保本 **{last * 1.04:.2f}**{size_part}"
+            f"{zone_txt} | 额 {amt_yi:.1f}亿 | 🛑-{stop_pct:g}%止损 **{stop_px:.2f}** | 🛡️+4%保本 **{last * 1.04:.2f}**{size_part}"
         )
         rank_key = (
             int(is_3d),
             int(int(meta.get("streak_days") or 0) >= 2 and bool(meta.get("l3_eligible"))),
             int(is_cand),
-            int(elastic and (red_ratio or 0.0) >= 0.65),
+            int(scale >= 2.0 and (red_ratio or 0.0) >= 0.65),
             int(sec in strong_secs),
             round(float(meta.get("l3_score") or 0.0), 2),
             -abs(vd - 0.8),
@@ -1936,15 +1995,23 @@ def rank_intraday_rs_leaders(
         upper_wick_pct = (high_p - last) / high_p * 100.0 if high_p > 0 else 0.0
         vwap = _resolve_vwap(q, last)
         vwap_dev = (last / vwap - 1.0) * 100.0 if vwap > 0 else 0.0
-        open_ok = (-0.8 <= open_pct <= 1.5) if is_panic_open else (open_pct <= 3.8)
-        vwap_min, vwap_cap = (-0.20, 2.0) if is_panic_open else (-0.25, 2.5)
-        wick_lim = 1.0 if (vwap_dev < 0.0 or vwap_dev > 2.2) else 1.2
+        scale = board_limit_scale(sym)
+        open_ok = (
+            (-0.8 <= open_pct <= 1.5)
+            if is_panic_open
+            else (open_pct <= (3.8 if scale == 1.0 else (5.0 if scale == 2.0 else 6.0)))
+        )
+        pct_max = 6.5 if scale == 1.0 else (9.5 if scale == 2.0 else 13.5)
+        vwap_min = -0.20 if is_panic_open else -0.25
+        vwap_cap = 2.0 if is_panic_open else (2.2 if scale == 1.0 else (2.8 if scale == 2.0 else 3.2))
         if not (
             open_ok
             and last >= open_p
-            and 1.5 <= pct <= 7.8
+            and 1.5 <= pct <= pct_max
             and vwap_min <= vwap_dev <= vwap_cap
-            and upper_wick_pct <= wick_lim
+            and is_intraday_chip_healthy(
+                q, last, pre, vwap, min_retention=0.70 if (vwap_dev < 0.0 or vwap_dev > 2.2) else 0.65
+            )
         ):
             continue
         sec = str(meta.get("sector") or "")
