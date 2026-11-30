@@ -160,12 +160,54 @@ def test_resolve_compliance_llm_uses_efficiency(monkeypatch):
     monkeypatch.setenv("EFFICIENCY_API_KEY", "eff-key")
     monkeypatch.setenv("EFFICIENCY_MODEL", "longcat")
     monkeypatch.setenv("EFFICIENCY_BASE_URL", "https://example.com/v1")
+    monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
 
     cfg = compliance_llm_config_from_env()
 
     assert cfg is not None
     assert cfg.provider == "efficiency"
     assert cfg.base_url == "https://example.com/v1"
+    assert cfg.fallback_configs == ()
+
+
+def test_compliance_brief_falls_back_to_deepseek_when_efficiency_fails(monkeypatch):
+    import core.compliance_report as cr
+    from workflows.compliance_report_config import compliance_llm_config_from_env
+
+    monkeypatch.setenv("EFFICIENCY_API_KEY", "eff-key")
+    monkeypatch.setenv("EFFICIENCY_MODEL", "gpt-5.6-luna")
+    monkeypatch.setenv("EFFICIENCY_BASE_URL", "https://example.com/v1")
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "ds-key")
+    monkeypatch.delenv("DEEPSEEK_MODEL", raising=False)
+    monkeypatch.setenv("GEMINI_API_KEY", "gem-key")
+    monkeypatch.setenv("GEMINI_MODEL", "gemini-3.8-flash")
+
+    cfg = compliance_llm_config_from_env()
+    assert cfg is not None
+    assert [c.provider for c in (cfg, *cfg.fallback_configs)] == ["efficiency", "deepseek", "gemini"]
+
+    calls: list[tuple[str, str]] = []
+
+    def fake_caller(**kwargs):
+        calls.append((kwargs["provider"], kwargs["model"]))
+        if kwargs["provider"] == "efficiency":
+            raise RuntimeError("HTTP 404: model_not_found")
+        return "### 一、大盘结构\n- 指数缩量止跌，承接稳定。\n"
+
+    text = cr.generate_compliance_brief(
+        benchmark_context={"trade_date": "20261127", "regime": "RISK_OFF"},
+        selected_df=_sample_df(),
+        llm_config=cfg,
+        llm_caller=fake_caller,
+    )
+
+    assert calls == [
+        ("efficiency", "gpt-5.6-luna"),
+        ("deepseek", "deepseek-v4-flash"),
+    ]
+    assert "指数缩量止跌" in text
+    assert "不构成投资建议" in text
 
 
 def test_generate_compliance_brief_fallback_has_no_stock_identifiers():

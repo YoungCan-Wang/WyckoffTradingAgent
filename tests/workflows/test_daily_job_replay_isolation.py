@@ -71,6 +71,8 @@ def test_log_llm_config_announces_gemini_fallback(monkeypatch) -> None:
     from workflows.daily_job_runtime import log_llm_config
 
     logs: list[str] = []
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "ds-key")
+    monkeypatch.delenv("DEEPSEEK_MODEL", raising=False)
     monkeypatch.setenv("GEMINI_API_KEY", "gem-key")
     monkeypatch.setenv("GEMINI_MODEL", "gemini-main")
 
@@ -82,6 +84,7 @@ def test_log_llm_config_announces_gemini_fallback(monkeypatch) -> None:
         lambda msg, _path: logs.append(msg),
     )
 
+    assert any("DeepSeek 兜底已配置: model=deepseek-v4-flash" in msg for msg in logs)
     assert any("Gemini 兜底已配置: model=gemini-main" in msg for msg in logs)
 
 

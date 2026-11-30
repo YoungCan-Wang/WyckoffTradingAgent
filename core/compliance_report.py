@@ -72,6 +72,7 @@ class ComplianceLLMConfig:
     retries: int = 1
     timeout_seconds: int = 90
     max_output_tokens: int = DEFAULT_MAX_OUTPUT_TOKENS
+    fallback_configs: tuple[ComplianceLLMConfig, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -504,6 +505,53 @@ def _compliance_user_message(payload: dict[str, Any]) -> str:
     )
 
 
+def _try_compliance_llm_route(
+    cfg: ComplianceLLMConfig,
+    *,
+    llm_caller: ComplianceLLMCaller,
+    user_message: str,
+    forbidden_names: list[str],
+    expected_trade_date: str,
+) -> str | None:
+    retries = max(int(cfg.retries), 0)
+    max_output_tokens = max(int(cfg.max_output_tokens), 512)
+    last_reasons: tuple[str, ...] = ()
+    for attempt in range(retries + 1):
+        prompt = _system_prompt()
+        if attempt > 0 and last_reasons:
+            prompt += "\n上一版未通过合规校验，原因：" + "，".join(last_reasons) + "。请重写并严格避开。"
+        try:
+            text = llm_caller(
+                provider=cfg.provider,
+                model=cfg.model,
+                api_key=cfg.api_key,
+                system_prompt=prompt,
+                user_message=user_message,
+                base_url=cfg.base_url or None,
+                timeout=cfg.timeout_seconds,
+                max_output_tokens=max_output_tokens,
+            ).strip()
+        except Exception as exc:
+            logger.warning("[step3][compliance] %s 生成失败: %s", cfg.source, exc)
+            return None
+        validation = validate_compliance_report(
+            text,
+            forbidden_names=forbidden_names,
+            expected_trade_date=expected_trade_date,
+        )
+        if validation.ok:
+            return text
+        last_reasons = validation.reasons
+        logger.warning(
+            "[step3][compliance] 合规校验失败 (%s): attempt=%s/%s, reasons=%s",
+            cfg.source,
+            attempt + 1,
+            retries + 1,
+            ",".join(last_reasons),
+        )
+    return None
+
+
 def generate_compliance_brief(
     *,
     benchmark_context: dict,
@@ -525,43 +573,22 @@ def generate_compliance_brief(
         return fallback
 
     forbidden_names = list((code_name or {}).values())
-    retries = max(int(llm_config.retries), 0)
-    max_output_tokens = max(int(llm_config.max_output_tokens), 512)
+    expected_date = str(payload.get("trade_date") or "")
     user_message = _compliance_user_message(payload)
-    last_reasons: tuple[str, ...] = ()
-    for attempt in range(retries + 1):
-        prompt = _system_prompt()
-        if attempt > 0 and last_reasons:
-            prompt += "\n上一版未通过合规校验，原因：" + "，".join(last_reasons) + "。请重写并严格避开。"
-        try:
-            text = llm_caller(
-                provider=llm_config.provider,
-                model=llm_config.model,
-                api_key=llm_config.api_key,
-                system_prompt=prompt,
-                user_message=user_message,
-                base_url=llm_config.base_url,
-                timeout=llm_config.timeout_seconds,
-                max_output_tokens=max_output_tokens,
-            ).strip()
-        except Exception as exc:
-            logger.warning("[step3][compliance] %s 生成失败: %s", llm_config.source, exc)
-            return fallback
-        validation = validate_compliance_report(
-            text,
+    for idx, cfg in enumerate((llm_config, *llm_config.fallback_configs)):
+        text = _try_compliance_llm_route(
+            cfg,
+            llm_caller=llm_caller,
+            user_message=user_message,
             forbidden_names=forbidden_names,
-            expected_trade_date=str(payload.get("trade_date") or ""),
+            expected_trade_date=expected_date,
         )
-        if validation.ok:
-            logger.info("[step3][compliance] 使用 %s 模型生成合规简报: %s", llm_config.source, llm_config.model)
+        if text:
+            if idx:
+                logger.warning("[step3][compliance] 已回退到备用模型 %s:%s", cfg.source, cfg.model)
+            else:
+                logger.info("[step3][compliance] 使用 %s 模型生成合规简报: %s", cfg.source, cfg.model)
             return _with_disclaimer(text)
-        last_reasons = validation.reasons
-        logger.warning(
-            "[step3][compliance] 合规校验失败: attempt=%s/%s, reasons=%s",
-            attempt + 1,
-            retries + 1,
-            ",".join(last_reasons),
-        )
 
     logger.info("[step3][compliance] 已降级为确定性模板")
     return fallback

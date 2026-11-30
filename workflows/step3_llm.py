@@ -16,6 +16,7 @@ def route_label(provider: str, model: str) -> str:
     labels = {
         "gemini": "Gemini",
         "efficiency": "Efficiency",
+        "deepseek": "DeepSeek",
     }
     return f"{labels.get(provider, provider)}:{model}"
 
@@ -34,7 +35,7 @@ def build_step3_llm_routes(
     gemini_fallback = cfg.gemini_model_fallback
     if provider == "gemini" and gemini_fallback and model != gemini_fallback:
         _append_llm_route(routes, provider=provider, model=gemini_fallback, api_key=api_key, base_url=llm_base_url)
-    fallback_default = "efficiency" if provider == "gemini" else "gemini"
+    fallback_default = "deepseek,efficiency" if provider == "gemini" else "deepseek,gemini"
     fallback_providers = cfg.llm_fallback_providers or tuple(fallback_default.split(","))
     for fallback_provider in fallback_providers:
         fallback_provider = fallback_provider.strip().lower()
