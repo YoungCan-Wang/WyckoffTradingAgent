@@ -4283,3 +4283,82 @@ def test_ws_core_breakout_blocks_underwater_bounce_and_extended_rps() -> None:
     assert len(recs) == 1
     assert recs[0]["kind"] == "ws_core_breakout"
     assert recs[0]["symbol"] == "300003.SZ"
+
+
+def test_capital_order_sizing_across_strike_late_and_ws_cards(tmp_path) -> None:
+    import sys
+    from collections import deque
+
+    sys.path.insert(0, str(SCRIPT_PATH.parent))
+    import telegraph_catalysts as tc
+
+    radar = _load_radar_module()
+    ws_mod = _load_ws_daemon_module()
+    cap = tc.parse_capital_spec("50000:14000")
+    assert cap == (50000.0, 14000.0)
+    assert tc.parse_capital_spec("") is None and tc.parse_capital_spec("-100") is None
+
+    # ETF sizing rounds to 100-share lots capped by 14000 * 0.98 = 13720 (9100 @ 1.500 = 13650)
+    etf_sz = tc.format_order_sizing_plan("588000.SH", 1.488, 1.500, 1.455, cap, tier="CORE_ETF")
+    assert "9100份" in etf_sz and "91手" in etf_sz and "止损亏≈" in etf_sz
+
+    # STAR 200-share minimum & single-lot risk guard
+    assert "不足科创200股门槛" in tc.format_order_sizing_plan("688001.SH", 60.0, 61.0, 59.0, (40000.0, None))
+    assert "超单笔风控上限" in tc.format_order_sizing_plan("002371.SZ", 158.0, 160.0, 155.0, (40000.0, None))
+
+    quotes = {
+        "399006.SZ": {"prev_close": 2400.0, "open": 2405.0, "last_price": 2450.0, "high": 2455.0, "low": 2400.0},
+        "000001.SH": {"prev_close": 3500.0, "open": 3505.0, "last_price": 3540.0, "high": 3545.0, "low": 3500.0},
+        "588000.SH": {
+            "symbol": "588000.SH",
+            "prev_close": 1.45,
+            "open": 1.455,
+            "last_price": 1.495,
+            "high": 1.498,
+            "low": 1.452,
+            "vwap": 1.488,
+            "amount": 30e8,
+            "ext": {"name": "科创50ETF华夏"},
+        },
+        "300003.SZ": {
+            "symbol": "300003.SZ",
+            "prev_close": 20.0,
+            "open": 20.05,
+            "last_price": 20.46,
+            "high": 20.50,
+            "low": 20.00,
+            "amount": 1.5e8,
+            "volume": 1.5e8 / 20.30,
+        },
+    }
+    l2_map = {
+        "300003": {
+            "name": "健康突破股",
+            "sector": "半导体",
+            "rps": 68.0,
+            "stage": "候选池已捕获",
+            "funnel_tag": "🏆3日候选连入",
+        }
+    }
+    late_with_cap = radar.build_late_day_decision_card(quotes, 70, 100, l2_map=l2_map, capital=cap)
+    late_no_cap = radar.build_late_day_decision_card(quotes, 70, 100, l2_map=l2_map, capital=None)
+    assert "建议买入区间" in late_with_cap and "📦建议" in late_with_cap
+    assert "建议买入区间" in late_no_cap and "📦建议" not in late_no_cap
+
+    strike_md = tc.build_intraday_main_force_strike_card(quotes, l2_map, red_ratio=0.70, capital=cap)
+    assert "📦建议" in strike_md and "300003.SZ" in strike_md
+
+    state_file = tmp_path / "radar_state.json"
+    state_file.write_text("{}", encoding="utf-8")
+    _, _, ws_body, _, _, _ = ws_mod.evaluate_ws_realtime_triggers(
+        quotes,
+        {"300003.SZ": deque([(1000.0, 0.20, 1.2)])},
+        {},
+        l2_map,
+        {},
+        1030.0,
+        0.0,
+        state_path=state_file,
+        capital=cap,
+    )
+    assert "建议买入区间" in ws_body and "📦建议" in ws_body

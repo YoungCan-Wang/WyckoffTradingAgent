@@ -37,7 +37,12 @@ from intraday_radar import (  # noqa: E402
     resolve_lark_open_id,
     send_feishu_tiered_alert,
 )
-from telegraph_catalysts import NATIONAL_TEAM_20_ETFS, THEME_ETF_UNIVERSE  # noqa: E402
+from telegraph_catalysts import (  # noqa: E402
+    NATIONAL_TEAM_20_ETFS,
+    THEME_ETF_UNIVERSE,
+    format_order_sizing_plan,
+    parse_capital_spec,
+)
 
 from utils.trading_clock import CN_TZ, cn_today  # noqa: E402
 
@@ -333,6 +338,7 @@ def _eval_theme_etf_surge(
     ring_buf: dict[str, deque[tuple[float, float, float]]],
     cooldowns: dict[str, float],
     now_ts: float,
+    capital: tuple[float, float | None] | None = None,
 ) -> tuple[list[str], list[dict[str, Any]], list[str]]:
     """Detect 3-minute sector theme ETF ignitions above VWAP."""
     lines: list[str] = []
@@ -347,8 +353,13 @@ def _eval_theme_etf_surge(
         d_pct = m["pct"] - anchor[1]
         if d_pct >= 1.2 and m["pct"] >= 1.0 and m["vwap_dev"] >= 0.0 and m["amt_yi"] >= 0.8:
             if _check_cooldown(cooldowns, f"L2:ws_theme_etf:{sym}", now_ts):
+                buy_lo, buy_hi = m["vwap"], max(m["vwap"] * 1.008, m["last"])
+                stop_px = m["last"] * 0.97
+                size_txt = format_order_sizing_plan(sym, buy_lo, buy_hi, stop_px, capital, tier="CORE_ETF")
+                size_part = f" | {size_txt}" if size_txt else ""
                 lines.append(
-                    f"- 🔥 **【WS板块ETF点火】[{theme_name}] `{sym}`**：3m涨速 **{d_pct:+.2f}%** → 现 **{m['pct']:+.2f}%** | VWAP {m['vwap_dev']:+.2f}% | 额 {m['amt_yi']:.1f}亿"
+                    f"- 🔥 **【WS板块ETF点火】[{theme_name}] `{sym}`**：3m涨速 **{d_pct:+.2f}%** → 现 **{m['last']:.3f} ({m['pct']:+.2f}%)** | "
+                    f"🎯建议买入区间 {buy_lo:.3f}~{buy_hi:.3f} | VWAP {m['vwap_dev']:+.2f}% | 额 {m['amt_yi']:.1f}亿 | 🛑止损 {stop_px:.3f}{size_part}"
                 )
                 recs.append(
                     {
@@ -372,6 +383,7 @@ def _eval_core_breakouts(
     watch_set: set[str],
     cooldowns: dict[str, float],
     now_ts: float,
+    capital: tuple[float, float | None] | None = None,
 ) -> tuple[list[str], list[dict[str, Any]], list[str]]:
     """Detect 3m breakouts in core funnel / watch stocks plus watch-stock breakout strength."""
     lines: list[str] = []
@@ -411,16 +423,26 @@ def _eval_core_breakouts(
         )
         watch_hit = is_watch and m["pct"] >= 3.5 and m["upper_wick_pct"] <= 1.0
         if fast_hit and _check_cooldown(cooldowns, f"L2:ws_breakout:{sym}", now_ts, window=3600):
+            buy_lo, buy_hi = m["vwap"], max(m["vwap"] * 1.012, m["last"])
+            stop_px = m["last"] * 0.97
+            size_txt = format_order_sizing_plan(sym, buy_lo, buy_hi, stop_px, capital, tier="CORE_STOCK")
+            size_part = f" | {size_txt}" if size_txt else ""
             lines.append(
-                f"- 🎯 **【WS 3m核心点火】`{sym}` {nm}** [{sec}]：3m拉升 **{d_pct:+.2f}%** → **{m['pct']:+.2f}%** | VWAP {m['vwap_dev']:+.2f}% | 额 {m['amt_yi']:.1f}亿"
+                f"- 🎯 **【WS 3m核心点火】`{sym}` {nm}** [{sec}]：3m拉升 **{d_pct:+.2f}%** → **{m['last']:.2f} ({m['pct']:+.2f}%)** | "
+                f"🎯建议买入区间 {buy_lo:.2f}~{buy_hi:.2f} | VWAP {m['vwap_dev']:+.2f}% | 额 {m['amt_yi']:.1f}亿 | 🛑止损 {stop_px:.2f}{size_part}"
             )
             recs.append(
                 {"ts": now_ts, "level": "L2", "kind": "ws_core_breakout", "symbol": sym, "d_pct_3m": round(d_pct, 2)}
             )
             focus.append(f"核心点火 {nm}({m['pct']:+.1f}%)")
         elif watch_hit and _check_cooldown(cooldowns, f"L2:ws_watch_strong:{sym}", now_ts, window=3600):
+            buy_lo, buy_hi = m["vwap"], max(m["vwap"] * 1.012, m["last"])
+            stop_px = m["last"] * 0.97
+            size_txt = format_order_sizing_plan(sym, buy_lo, buy_hi, stop_px, capital, tier="SATELLITE")
+            size_part = f" | {size_txt}" if size_txt else ""
             lines.append(
-                f"- ⭐ **【自选突破走强】`{sym}` {nm}** [{sec}]：现涨 **{m['pct']:+.2f}%** | VWAP {m['vwap_dev']:+.2f}% | 上影 {m['upper_wick_pct']:.2f}% | 额 {m['amt_yi']:.1f}亿"
+                f"- ⭐ **【自选突破走强】`{sym}` {nm}** [{sec}]：现涨 **{m['last']:.2f} ({m['pct']:+.2f}%)** | "
+                f"🎯建议买入区间 {buy_lo:.2f}~{buy_hi:.2f} | VWAP {m['vwap_dev']:+.2f}% | 上影 {m['upper_wick_pct']:.2f}% | 额 {m['amt_yi']:.1f}亿{size_part}"
             )
             recs.append(
                 {"ts": now_ts, "level": "L2", "kind": "ws_watch_strong", "symbol": sym, "pct": round(m["pct"], 2)}
@@ -469,6 +491,7 @@ def _build_dip_ambush_lines(
     l2_map: dict[str, dict[str, Any]],
     watch_set: set[str],
     now_ts: float,
+    capital: tuple[float, float | None] | None = None,
 ) -> list[str]:
     """Attach concrete VWAP dip-buy bid bands for resilient core/watch stocks during an index whip down."""
     cands: list[tuple[tuple[int, int, float], str]] = []
@@ -497,10 +520,14 @@ def _build_dip_ambush_lines(
         if anc is not None and (m["pct"] - anc[1]) < -0.35:
             continue
         nm = meta.get("name") or (q.get("ext") or {}).get("name") or sym
+        buy_lo, buy_hi = m["vwap"] * 1.002, m["vwap"] * 1.013
+        stop_px = m["last"] * 0.97
+        size_txt = format_order_sizing_plan(sym, buy_lo, buy_hi, stop_px, capital, tier="SATELLITE")
+        size_part = f" | {size_txt}" if size_txt else ""
         line = (
             f"- 🎯 **【急杀抗跌·健康回踩挂单窗】`{sym}` {nm}**：现 **{m['last']:.2f} ({m['pct']:+.2f}%)** "
-            f"逆指数守均线 **{m['vwap']:.2f}** → **低吸区 {m['vwap'] * 1.002:.2f}~{m['vwap'] * 1.013:.2f}**"
-            f"（禁追 >{m['vwap'] * 1.020:.2f} | 🛑止损 {m['last'] * 0.97:.2f}）"
+            f"逆指数守均线 **{m['vwap']:.2f}** → **低吸区 {buy_lo:.2f}~{buy_hi:.2f}**"
+            f"（禁追 >{m['vwap'] * 1.020:.2f} | 🛑止损 {stop_px:.2f}）{size_part}"
         )
         cands.append(((int(is_w), int(meta.get("streak_days") or 0), -abs(m["vwap_dev"] - 0.8)), line))
     cands.sort(reverse=True)
@@ -517,6 +544,7 @@ def evaluate_ws_realtime_triggers(
     last_l2_card_ts: float,
     watch_symbols: list[str] | None = None,
     state_path: Path = STATE_PATH,
+    capital: tuple[float, float | None] | None = None,
 ) -> tuple[str | None, str, str, list[dict[str, Any]], dict[str, float], float]:
     """Run all sub-second WS rules with shared cooldown dedup and anti-flood gating."""
     today_str = datetime.fromtimestamp(now_ts, tz=CN_TZ).date().isoformat()
@@ -526,15 +554,15 @@ def evaluate_ws_realtime_triggers(
     l4_lines, h_l2, h_recs, h_focus = _eval_holdings_realtime(live_quotes, ring_buf, holdings, l2_map, merged, now_ts)
     idx_lines, idx_recs, idx_focus = _eval_index_whip(live_quotes, ring_buf, merged, now_ts)
     dip_lines = (
-        _build_dip_ambush_lines(live_quotes, ring_buf, holdings, l2_map, watch_set, now_ts)
+        _build_dip_ambush_lines(live_quotes, ring_buf, holdings, l2_map, watch_set, now_ts, capital=capital)
         if any(float(r.get("d_pct_3m") or 0.0) <= -0.60 for r in idx_recs)
         else []
     )
     nt_lines, nt_recs, nt_focus = _eval_nt_etf_blitz(live_quotes, ring_buf, merged, now_ts)
     siphon_lines, siphon_recs, siphon_focus = _eval_seesaw_reversal(live_quotes, ring_buf, merged, now_ts)
-    etf_lines, etf_recs, etf_focus = _eval_theme_etf_surge(live_quotes, ring_buf, merged, now_ts)
+    etf_lines, etf_recs, etf_focus = _eval_theme_etf_surge(live_quotes, ring_buf, merged, now_ts, capital=capital)
     bk_lines, bk_recs, bk_focus = _eval_core_breakouts(
-        live_quotes, ring_buf, holdings, l2_map, watch_set, merged, now_ts
+        live_quotes, ring_buf, holdings, l2_map, watch_set, merged, now_ts, capital=capital
     )
 
     all_recs = [*h_recs, *idx_recs, *nt_recs, *siphon_recs, *etf_recs, *bk_recs]
@@ -598,7 +626,15 @@ def _flush_and_eval_if_due(
     if live_quotes and (now_ts - last_eval_ts) >= EVAL_INTERVAL_S:
         last_eval_ts = now_ts
         level, title, body, recs, new_cds, new_l2_ts = evaluate_ws_realtime_triggers(
-            live_quotes, ring_buf, holdings, l2_map, cooldowns, now_ts, last_l2_card_ts, watch_symbols=watch_symbols
+            live_quotes,
+            ring_buf,
+            holdings,
+            l2_map,
+            cooldowns,
+            now_ts,
+            last_l2_card_ts,
+            watch_symbols=watch_symbols,
+            capital=parse_capital_spec(getattr(args, "capital", "")),
         )
         if level:
             open_id = "" if args.dry_run else resolve_lark_open_id(args.user_id)
@@ -741,6 +777,7 @@ def main() -> None:
         "--holding", action="append", default=[], help="Holding spec CODE:COST:STOP[:ATK|DEF][:YYYYMMDD]"
     )
     parser.add_argument("--watch", action="append", default=[], help="Extra watch symbol CODE (repeatable)")
+    parser.add_argument("--capital", type=str, default="", help="Optional equity sizing spec TOTAL[:CASH]")
     parser.add_argument("--trace", type=str, default=None, help="Path to review_trace_*.json.gz")
     parser.add_argument("--user-id", type=str, default=None, help="Override Feishu open_id")
     parser.add_argument("--ignore-hours", action="store_true", help="Run even outside A-share hours")

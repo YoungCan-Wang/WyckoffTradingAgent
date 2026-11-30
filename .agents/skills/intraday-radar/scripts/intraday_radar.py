@@ -1258,6 +1258,7 @@ def scan_next_day_lps_pullbacks(
     anchors_path: Path | None = None,
     chip_regime: str = "",
     daily_bars: dict[str, list[dict[str, Any]]] | None = None,
+    capital: tuple[float, float | None] | None = None,
 ) -> str:
     if (
         not ("09:40" <= now_hm <= "11:30")
@@ -1275,7 +1276,7 @@ def scan_next_day_lps_pullbacks(
     anchor_date = str(payload.get("trade_date") or "")
     if not anchor_date or anchor_date >= today_str:
         return ""
-    from telegraph_catalysts import check_symbol_chip_overhang
+    from telegraph_catalysts import check_symbol_chip_overhang, format_order_sizing_plan
 
     hits: list[str] = []
     for item in payload.get("anchors") or []:
@@ -1295,9 +1296,17 @@ def scan_next_day_lps_pullbacks(
             and m["last"] >= float((curr_quotes.get(sym) or {}).get("open") or m["last"]) * 0.997
         ):
             lps_lbl = "🎯浅回踩抢筹(未摸均线即托住)" if shallow_lps else "🎯均线分歧承接"
+            vwap_p = m["vwap"]
+            buy_lo, buy_hi = vwap_p, vwap_p * 1.008
+            fmt = ".3f" if is_etf(sym) else ".2f"
+            stop_px = m["last"] * 0.97
+            tier = "CORE_ETF" if is_etf(sym) else "CORE_STOCK"
+            size_txt = format_order_sizing_plan(sym, buy_lo, buy_hi, stop_px, capital, tier=tier)
+            size_part = f" | {size_txt}" if size_txt else ""
             hits.append(
                 f"- **[{item.get('kind', '')}·{item.get('theme', '')}] `{sym}` {item.get('name', '')}**："
-                f"现价 **{m['last']:.3f} ({m['pct']:+.2f}%)** | VWAP乖离 **{vd:+.2f}%** | 5m {dpct:+.2f}% {lps_lbl}"
+                f"现价 **{m['last']:{fmt}} ({m['pct']:+.2f}%)** | 🎯建议买入区间 **{buy_lo:{fmt}}~{buy_hi:{fmt}}** | "
+                f"VWAP乖离 **{vd:+.2f}%** | 5m {dpct:+.2f}% {lps_lbl}{size_part}"
             )
     return (
         (f"**🎯 次日主线分歧回踩承接窗（LPS，锚定 {anchor_date} 强势主线）**\n" + "\n".join(hits[:4])) if hits else ""
@@ -1308,55 +1317,41 @@ def _format_rs_late_picks(
     curr_quotes: dict[str, dict[str, Any]],
     l2_map: dict[str, dict[str, Any]] | None,
     top_n: int = 2,
+    capital: tuple[float, float | None] | None = None,
 ) -> list[str]:
     if not l2_map:
         return []
-    from telegraph_catalysts import rank_intraday_rs_leaders
+    from telegraph_catalysts import _resolve_vwap, format_order_sizing_plan, rank_intraday_rs_leaders
 
-    return [
-        f"- **[{r['tag']}·{r['sector']}] `{r['symbol']}` {r['name']}**："
-        f"现价 **{r['last']:.2f} ({r['pct']:+.2f}%)** | VWAP乖离 **{r['vwap_dev']:+.2f}%** | "
-        f"上影 {r['upper_wick_pct']:.2f}% | 额 {r['amt_yi']:.1f}亿 | "
-        f"🛑-3%硬止损 **{r['last'] * 0.97:.2f}** | 🛡️+4%保本 **{r['last'] * 1.04:.2f}**"
-        for r in rank_intraday_rs_leaders(curr_quotes, l2_map, top_n=top_n)
-    ]
+    out: list[str] = []
+    for r in rank_intraday_rs_leaders(curr_quotes, l2_map, top_n=top_n):
+        last = r["last"]
+        vwap = _resolve_vwap(curr_quotes.get(r["symbol"]) or {}, last)
+        buy_lo = max(vwap, last * 0.995)
+        buy_hi = max(buy_lo, last * 1.003)
+        stop_px = last * 0.97
+        size_txt = format_order_sizing_plan(r["symbol"], buy_lo, buy_hi, stop_px, capital, tier="SATELLITE")
+        size_part = f" | {size_txt}" if size_txt else ""
+        out.append(
+            f"- **[{r['tag']}·{r['sector']}] `{r['symbol']}` {r['name']}**："
+            f"现价 **{last:.2f} ({r['pct']:+.2f}%)** | 🎯建议买入区间 **{buy_lo:.2f}~{buy_hi:.2f}** | "
+            f"VWAP乖离 **{r['vwap_dev']:+.2f}%** | 上影 {r['upper_wick_pct']:.2f}% | 额 {r['amt_yi']:.1f}亿 | "
+            f"🛑-3%硬止损 **{stop_px:.2f}** | 🛡️+4%保本 **{last * 1.04:.2f}**{size_part}"
+        )
+    return out
 
 
-def build_late_day_decision_card(
+def _select_late_day_etfs(
     curr_quotes: dict[str, dict[str, Any]],
     red_count: int,
     total_active: int,
-    daily_bars: dict[str, list[dict[str, Any]]] | None = None,
-    l2_map: dict[str, dict[str, Any]] | None = None,
-) -> str:
-    """Layer 3 closing-hour gate: allow ETF entry on broad attack plus verified RS core stocks."""
-    regime, _ = classify_market_regime(red_count, total_active)
-    if regime == "DEFENSIVE":
-        return (
-            "🛑 **【14:40 尾盘明牌决策：今日不开新仓 · 握纯现金/511360】**"
-            "（红盘率低于 38% 防守线，拒绝在泥沙俱下日接飞刀）"
-        )
-    rs_lines = _format_rs_late_picks(curr_quotes, l2_map, top_n=2)
-    if regime != "ATTACK" or (total_active > 0 and (red_count / max(total_active, 1)) < 0.55):
-        base = (
-            "🛑 **【14:40 尾盘明牌决策：今日不开新仓 · 握纯现金/511360】**"
-            "（当前红盘率未达 55% 顺势进攻线，拒绝勉强交易）"
-        )
-        return (
-            f"{base}\n\n**🛡️ 【分歧市逆势锁筹真中军观察（仅限<=20%观察仓·平开站稳VWAP）】**\n" + "\n".join(rs_lines)
-            if rs_lines
-            else base
-        )
-    cy_m = compute_quote_metrics(curr_quotes.get("399006.SZ", {}))
-    sh_m = compute_quote_metrics(curr_quotes.get("000001.SH", {}))
-    if cy_m and sh_m and cy_m["upper_wick_pct"] > 1.2 and sh_m["upper_wick_pct"] > 1.2:
-        return (
-            "🛑 **【14:40 尾盘明牌决策：今日不开新仓 · 留现金等分歧】**"
-            f"（上证上影 {sh_m['upper_wick_pct']:.2f}% / 创业板上影 {cy_m['upper_wick_pct']:.2f}% > 1.2%，防尾盘冲高回落）"
-        )
+    daily_bars: dict[str, list[dict[str, Any]]] | None,
+    capital: tuple[float, float | None] | None = None,
+) -> tuple[list[tuple[float, float, str]], bool]:
     from telegraph_catalysts import (
         check_etf_heavyweight_divergence,
         compute_etf_nav_metrics,
+        format_order_sizing_plan,
         rank_deduplicated_theme_etfs,
     )
 
@@ -1399,14 +1394,56 @@ def build_late_day_decision_card(
             blocked_sub = True
             continue
         last = m["last"]
+        buy_lo = max(m["vwap"], last * 0.996)
+        buy_hi = max(buy_lo, last * 1.003)
+        stop_px = last * 0.97
+        size_txt = format_order_sizing_plan(item["sym"], buy_lo, buy_hi, stop_px, capital, tier="CORE_ETF")
+        size_part = f" | {size_txt}" if size_txt else ""
         line = (
             f"- **[{item['label']}] `{item['sym']}` {item['name']}**："
-            f"现价 **{last:.3f} ({m['pct']:+.2f}%)**{nav_badge} | VWAP乖离 **{m['vwap_dev']:+.2f}%** | "
-            f"上影 {m['upper_wick_pct']:.2f}% | 额 {m['amt_yi']:.1f}亿 | "
-            f"🛑-3%硬止损 **{last * 0.97:.3f}** | 🛡️+4%保本 **{last * 1.04:.3f}**"
+            f"现价 **{last:.3f} ({m['pct']:+.2f}%)**{nav_badge} | 🎯建议买入区间 **{buy_lo:.3f}~{buy_hi:.3f}** | "
+            f"VWAP乖离 **{m['vwap_dev']:+.2f}%** | 上影 {m['upper_wick_pct']:.2f}% | 额 {m['amt_yi']:.1f}亿 | "
+            f"🛑-3%硬止损 **{stop_px:.3f}** | 🛡️+4%保本 **{last * 1.04:.3f}**{size_part}"
         )
         picked.append((eff_pct, m["amt_yi"], line))
     picked.sort(key=lambda r: (r[0], r[1]), reverse=True)
+    return picked, blocked_sub
+
+
+def build_late_day_decision_card(
+    curr_quotes: dict[str, dict[str, Any]],
+    red_count: int,
+    total_active: int,
+    daily_bars: dict[str, list[dict[str, Any]]] | None = None,
+    l2_map: dict[str, dict[str, Any]] | None = None,
+    capital: tuple[float, float | None] | None = None,
+) -> str:
+    """Layer 3 closing-hour gate: allow ETF entry on broad attack plus verified RS core stocks."""
+    regime, _ = classify_market_regime(red_count, total_active)
+    if regime == "DEFENSIVE":
+        return (
+            "🛑 **【14:40 尾盘明牌决策：今日不开新仓 · 握纯现金/511360】**"
+            "（红盘率低于 38% 防守线，拒绝在泥沙俱下日接飞刀）"
+        )
+    rs_lines = _format_rs_late_picks(curr_quotes, l2_map, top_n=2, capital=capital)
+    if regime != "ATTACK" or (total_active > 0 and (red_count / max(total_active, 1)) < 0.55):
+        base = (
+            "🛑 **【14:40 尾盘明牌决策：今日不开新仓 · 握纯现金/511360】**"
+            "（当前红盘率未达 55% 顺势进攻线，拒绝勉强交易）"
+        )
+        return (
+            f"{base}\n\n**🛡️ 【分歧市逆势锁筹真中军观察（仅限<=20%观察仓·平开站稳VWAP）】**\n" + "\n".join(rs_lines)
+            if rs_lines
+            else base
+        )
+    cy_m = compute_quote_metrics(curr_quotes.get("399006.SZ", {}))
+    sh_m = compute_quote_metrics(curr_quotes.get("000001.SH", {}))
+    if cy_m and sh_m and cy_m["upper_wick_pct"] > 1.2 and sh_m["upper_wick_pct"] > 1.2:
+        return (
+            "🛑 **【14:40 尾盘明牌决策：今日不开新仓 · 留现金等分歧】**"
+            f"（上证上影 {sh_m['upper_wick_pct']:.2f}% / 创业板上影 {cy_m['upper_wick_pct']:.2f}% > 1.2%，防尾盘冲高回落）"
+        )
+    picked, blocked_sub = _select_late_day_etfs(curr_quotes, red_count, total_active, daily_bars, capital=capital)
     if not picked:
         if blocked_sub:
             return "🛑 **【14:40 尾盘明牌决策：今日不开新仓 · 宁缺毋滥禁买后排平替】**（前排正主偏离过高且后排跟风/重仓股背离，拒绝硬凑次选标的）"
@@ -1458,15 +1495,16 @@ def _prepend_intraday_entry_cards(
     alert_records: list[dict[str, Any]],
     build_washout_fn: Any,
     build_strike_fn: Any,
+    capital: tuple[float, float | None] | None = None,
 ) -> None:
     """Emit immediate morning washout or intraday main-force strike cards without waiting for 14:40."""
     if chip_regime == "WASHOUT_FIRST_DAY" and "09:45" <= now_hm <= "10:35":
-        washout_card = build_washout_fn(curr_quotes, daily_bars, red_ratio)
+        washout_card = build_washout_fn(curr_quotes, daily_bars, red_ratio, capital=capital)
         if washout_card:
             buckets["mainlines"].insert(0, washout_card)
     if chip_regime != "CHIP_DUMP_LOCK" and "09:50" <= now_hm < "14:35" and (red_ratio or 0.0) >= 0.58:
         strike_card = build_strike_fn(
-            curr_quotes, l2_map, daily_bars=daily_bars, red_ratio=red_ratio, chip_regime=chip_regime
+            curr_quotes, l2_map, daily_bars=daily_bars, red_ratio=red_ratio, chip_regime=chip_regime, capital=capital
         )
         if strike_card:
             buckets["mainlines"].insert(0, strike_card)
@@ -1506,6 +1544,7 @@ def _enrich_mainline_and_telegraph(
     chip_regime: str = "",
     daily_bars: dict[str, list[dict[str, Any]]] | None = None,
     history: list[dict[str, Any]] | None = None,
+    capital: tuple[float, float | None] | None = None,
 ) -> None:
     try:
         from telegraph_catalysts import (
@@ -1580,6 +1619,7 @@ def _enrich_mainline_and_telegraph(
             alert_records,
             build_morning_washout_card,
             build_intraday_main_force_strike_card,
+            capital=capital,
         )
         lps_block = scan_next_day_lps_pullbacks(
             now_dt.date().isoformat(),
@@ -1591,6 +1631,7 @@ def _enrich_mainline_and_telegraph(
             anchors_path=anchors_path,
             chip_regime=chip_regime,
             daily_bars=daily_bars,
+            capital=capital,
         )
         if lps_block:
             buckets["mainlines"].append(lps_block)
@@ -1610,7 +1651,12 @@ def _enrich_mainline_and_telegraph(
             save_closing_mainline_anchors(now_dt.date().isoformat(), curr_quotes, l2_map, anchors_path=anchors_path)
         if late_decision or ("14:35" <= now_hm <= "14:52"):
             late_card = build_late_day_decision_card(
-                curr_quotes, red_count or 0, (red_count or 0) + (green_count or 0), daily_bars=daily_bars, l2_map=l2_map
+                curr_quotes,
+                red_count or 0,
+                (red_count or 0) + (green_count or 0),
+                daily_bars=daily_bars,
+                l2_map=l2_map,
+                capital=capital,
             )
             if late_card:
                 buckets["mainlines"].insert(0, late_card)
@@ -1735,6 +1781,7 @@ def analyze_snapshot_diff(
     anchors_path: Path | None = None,
     late_decision: bool = False,
     daily_bars: dict[str, list[dict[str, Any]]] | None = None,
+    capital: tuple[float, float | None] | None = None,
 ) -> tuple[str, str, str, int, dict[str, float]]:
     ts = now_ts if now_ts is not None else time.time()
     today_date = cn_today()
@@ -1829,6 +1876,7 @@ def analyze_snapshot_diff(
         chip_regime=chip_regime,
         daily_bars=bars_map,
         history=valid_history,
+        capital=capital,
     )
     if coverage_ok and abs(d_red) >= 400 and _check_cooldown(cooldowns, "L2:breadth", ts):
         buckets["l2_events"].insert(
@@ -2406,6 +2454,8 @@ def run_once(args: argparse.Namespace) -> None:
                 )
                 print(f"[{now_bjt.strftime('%H:%M:%S')}] Sent 09:25 CALL AUCTION card ({auc_src}): msg_id={auc_msg}")
                 return
+    from telegraph_catalysts import parse_capital_spec
+
     level, title, content, red_count, cooldowns = analyze_snapshot_diff(
         curr_quotes,
         prev_state,
@@ -2414,6 +2464,7 @@ def run_once(args: argparse.Namespace) -> None:
         now_ts=now_ts,
         fetch_telegraph=not args.dry_run,
         late_decision=bool(getattr(args, "late_decision", False)),
+        capital=parse_capital_spec(getattr(args, "capital", "")),
     )
     compact_snaps = {
         sym: {"pct": round(m["pct"], 3), "amt_yi": round(m["amt_yi"], 3)}
@@ -2507,6 +2558,12 @@ def main() -> None:
     parser.add_argument("--interval", type=int, default=300, help="Poll interval seconds (default 300 = 5m)")
     parser.add_argument("--trace", type=str, default=None, help="Path to review_trace_*.json.gz")
     parser.add_argument("--holding", action="append", default=[], help="Holding spec CODE:COST:STOP (repeatable)")
+    parser.add_argument(
+        "--capital",
+        type=str,
+        default="",
+        help="Optional equity sizing spec TOTAL[:CASH] for buy-zone share/unit sizing",
+    )
     parser.add_argument(
         "--user-id", type=str, default=None, help="Override Feishu open_id (default: from lark-cli auth status)"
     )

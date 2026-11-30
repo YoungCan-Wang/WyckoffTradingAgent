@@ -1523,10 +1523,64 @@ def check_symbol_chip_overhang(last: float, bars: list[dict[str, Any]] | None) -
     return f"💣撞前高套牢峰{overhead:.3f}" if hit_overhead else ""
 
 
+_TIER_CAPITAL_RATIO: dict[str, float] = {"CORE_ETF": 0.30, "CORE_STOCK": 0.25, "SATELLITE": 0.20}
+
+
+def parse_capital_spec(spec: str | None) -> tuple[float, float | None] | None:
+    """Parse TOTAL[:CASH] capital spec for risk-capped lot sizing."""
+    raw = str(spec or "").strip()
+    if not raw:
+        return None
+    parts = raw.split(":", 1)
+    try:
+        total = float(parts[0])
+        cash = float(parts[1]) if len(parts) == 2 and parts[1].strip() else None
+    except ValueError:
+        return None
+    if total <= 0 or (cash is not None and cash < 0):
+        return None
+    return total, cash
+
+
+def format_order_sizing_plan(
+    sym: str,
+    entry_low: float,
+    entry_high: float,
+    stop_price: float,
+    capital: tuple[float, float | None] | None,
+    tier: str = "CORE_STOCK",
+) -> str:
+    """Return lot-rounded share/unit sizing capped by position tier and optional free cash."""
+    if not capital or capital[0] <= 0 or entry_high <= 0:
+        return ""
+    total_eq, free_cash = capital
+    ratio = _TIER_CAPITAL_RATIO.get(tier, 0.25)
+    budget = total_eq * ratio
+    if free_cash is not None:
+        budget = min(budget, max(0.0, free_cash * 0.98))
+    code6 = sym.split(".", 1)[0]
+    is_fund = code6.startswith(("51", "56", "58", "159"))
+    is_star = (not is_fund) and code6.startswith("688")
+    min_qty = 200 if is_star else 100
+    unit = "份" if is_fund else "股"
+    rt_fee = 0.0005 if is_fund else 0.00202
+    max_units = int(budget // entry_high)
+    if is_star and max_units < 200:
+        return f"⚠️预算{budget:.0f}元不足科创200股门槛({entry_high * 200:.0f}元)，改买科创/行业ETF"
+    if max_units < min_qty:
+        return f"⚠️单手{entry_high * 100:.0f}元超单笔风控上限{budget:.0f}元，改买同主线ETF"
+    qty = (max_units // 100) * 100
+    est_cost = qty * entry_high
+    pos_pct = est_cost / total_eq * 100.0
+    max_loss = max(0.0, (entry_high - stop_price) * qty) + est_cost * rt_fee
+    return f"📦建议 **{qty}{unit}**({qty // 100}手, 约{est_cost:.0f}元/{pos_pct:.0f}%仓, 止损亏≈{max_loss:.0f}元)"
+
+
 def build_morning_washout_card(
     curr_quotes: dict[str, dict[str, Any]],
     daily_bars: dict[str, list[dict[str, Any]]] | None,
     red_ratio: float | None,
+    capital: tuple[float, float | None] | None = None,
 ) -> str:
     if (red_ratio or 0.0) < 0.48:
         return ""
@@ -1545,10 +1599,15 @@ def build_morning_washout_card(
             continue
         if bars and len(bars) >= 2 and last > max(b["high"] for b in bars[:-1]) * 0.98:
             continue
+        vwap = _resolve_vwap(curr_quotes.get(item["symbol"]) or {}, last)
+        buy_lo, buy_hi = vwap, max(vwap * 1.008, last)
+        stop_px = last * 0.97
+        size_txt = format_order_sizing_plan(item["symbol"], buy_lo, buy_hi, stop_px, capital, tier="CORE_ETF")
+        size_part = f" | {size_txt}" if size_txt else ""
         picked.append(
             f"- **[{item['theme']}] `{item['symbol']}` {item['name']}**："
-            f"现价 **{last:.3f} ({item['pct']:+.2f}%)** | VWAP乖离 **{item['vwap_dev']:+.2f}%** | "
-            f"额 {item['amt_yi']:.1f}亿 | 🛑-3%硬止损 **{last * 0.97:.3f}** | 🛡️+4%保本 **{last * 1.04:.3f}**"
+            f"现价 **{last:.3f} ({item['pct']:+.2f}%)** | 🎯建议买入区间 {buy_lo:.3f}~{buy_hi:.3f} | VWAP乖离 **{item['vwap_dev']:+.2f}%** | "
+            f"额 {item['amt_yi']:.1f}亿 | 🛑-3%硬止损 **{stop_px:.3f}** | 🛡️+4%保本 **{last * 1.04:.3f}**{size_part}"
         )
     return (
         ("**🌱 【早盘冰点出清先手卡：T+1零获利盘真空区·右侧低偏离上车】**\n" + "\n".join(picked[:2])) if picked else ""
@@ -1561,6 +1620,7 @@ def _pick_strike_equities(
     top_n: int = 2,
     red_ratio: float | None = None,
     chip_regime: str = "",
+    capital: tuple[float, float | None] | None = None,
 ) -> list[str]:
     """Select clean multi-day L2+L3 / candidate / pre_breakout leaders with actionable buy bands."""
     strong_secs = _collect_strong_sectors(curr_quotes, l2_map)
@@ -1598,14 +1658,19 @@ def _pick_strike_equities(
         nm = meta.get("name") or (q.get("ext") or {}).get("name") or sym
         sec = str(meta.get("sector") or "")
         tag = "🏆3日候选" if is_3d else ("🚀突破前夜" if is_pre else "🎯候选池")
+        buy_lo = vwap if vd <= 0.8 else vwap * 1.002
+        buy_hi = vwap * 1.008
+        stop_px = last * 0.97
         zone_txt = (
-            f"🎯现价均线分批区 {vwap:.2f}~{vwap * 1.008:.2f}"
+            f"🎯均线低吸分批区 {buy_lo:.2f}~{buy_hi:.2f}"
             if vd <= 0.8
-            else f"🎯回踩挂单分批区 {vwap * 1.002:.2f}~{vwap * 1.008:.2f}(禁现价追高)"
+            else f"🎯回踩挂单分批区 {buy_lo:.2f}~{buy_hi:.2f}(禁现价追高)"
         )
+        size_txt = format_order_sizing_plan(sym, buy_lo, buy_hi, stop_px, capital, tier="CORE_STOCK")
+        size_part = f" | {size_txt}" if size_txt else ""
         line = (
             f"- **[{tag}] `{sym}` {nm}** [{sec}]：现价 **{last:.2f} ({pct:+.2f}%)** | VWAP **{vwap:.2f}({vd:+.2f}%)** | "
-            f"{zone_txt} | 额 {amt_yi:.1f}亿 | 🛑-3%止损 **{last * 0.97:.2f}** | 🛡️+4%保本 **{last * 1.04:.2f}**"
+            f"{zone_txt} | 额 {amt_yi:.1f}亿 | 🛑-3%止损 **{stop_px:.2f}** | 🛡️+4%保本 **{last * 1.04:.2f}**{size_part}"
         )
         rank_key = (
             int(is_3d),
@@ -1627,6 +1692,7 @@ def build_intraday_main_force_strike_card(
     daily_bars: dict[str, list[dict[str, Any]]] | None = None,
     red_ratio: float | None = None,
     chip_regime: str = "",
+    capital: tuple[float, float | None] | None = None,
 ) -> str:
     """Issue immediate right-side strike picks once intraday breadth confirms >=58% attack."""
     if (red_ratio or 0.0) < 0.58:
@@ -1662,21 +1728,25 @@ def build_intraday_main_force_strike_card(
             item["sym"], item["theme"], curr_quotes
         ):
             continue
+        buy_lo, buy_hi = vwap, vwap * 1.008
+        stop_px = last * 0.97
         buy_zone = (
-            f"🎯均线低吸分批区 {vwap:.3f}~{vwap * 1.008:.3f}"
+            f"🎯均线低吸分批区 {buy_lo:.3f}~{buy_hi:.3f}"
             if vd <= 0.8
-            else f"🎯回踩均线分批区 {vwap:.3f}~{vwap * 1.008:.3f}(禁现价追高)"
+            else f"🎯回踩均线分批区 {buy_lo:.3f}~{buy_hi:.3f}(禁现价追高)"
         )
+        size_txt = format_order_sizing_plan(item["sym"], buy_lo, buy_hi, stop_px, capital, tier="CORE_ETF")
+        size_part = f" | {size_txt}" if size_txt else ""
         etf_lines.append(
             (
                 eff_pct,
                 f"- **[{item['theme']}] `{item['sym']}` {item['name']}**：现价 **{last:.3f} ({pct:+.2f}%)**{nav_badge} | "
-                f"VWAP **{vd:+.2f}%** | {buy_zone} | 额 {amt_yi:.1f}亿 | 🛑-3%止损 **{last * 0.97:.3f}** | 🛡️+4%保本 **{last * 1.04:.3f}**",
+                f"VWAP **{vd:+.2f}%** | {buy_zone} | 额 {amt_yi:.1f}亿 | 🛑-3%止损 **{stop_px:.3f}** | 🛡️+4%保本 **{last * 1.04:.3f}**{size_part}",
             )
         )
     etf_lines.sort(reverse=True)
     picked = [row[1] for row in etf_lines[:2]] + _pick_strike_equities(
-        curr_quotes, l2_map, top_n=2, red_ratio=red_ratio, chip_regime=chip_regime
+        curr_quotes, l2_map, top_n=2, red_ratio=red_ratio, chip_regime=chip_regime, capital=capital
     )
     if not picked:
         return ""
