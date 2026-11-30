@@ -62,6 +62,30 @@ def test_providers_without_key_are_skipped(monkeypatch):
     assert calls == ["efficiency"]
 
 
+def test_efficiency_failure_falls_back_to_deepseek_before_gemini(monkeypatch):
+    calls: list[tuple[str, str]] = []
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "ds-key")
+    monkeypatch.delenv("DEEPSEEK_MODEL", raising=False)
+    monkeypatch.setenv("GEMINI_API_KEY", "gem-key")
+    monkeypatch.setenv("GEMINI_MODEL", "gemini-3.8-flash")
+
+    def fake_call_llm(**kwargs):
+        calls.append((kwargs["provider"], kwargs["model"]))
+        if kwargs["provider"] == "efficiency":
+            raise RuntimeError('HTTP 404: model_not_found ("gpt-5.6-luna")')
+        return '{"market_view": "ok", "decisions": []}'
+
+    monkeypatch.setattr(mod, "call_llm", fake_call_llm)
+
+    raw = mod._call_with_fallback(_options(provider="efficiency", model="gpt-5.6-luna"), _context())
+
+    assert raw == '{"market_view": "ok", "decisions": []}'
+    assert calls == [
+        ("efficiency", "gpt-5.6-luna"),
+        ("deepseek", "deepseek-v4-flash"),
+    ]
+
+
 def test_stop_loss_only_fallback_persists_orders_and_stops(monkeypatch):
     """LLM 全挂时降级工单必须落库，不能只发 Telegram。
 

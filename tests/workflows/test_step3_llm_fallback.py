@@ -10,6 +10,7 @@ def test_call_track_report_falls_back_to_efficiency_after_gemini_failure(monkeyp
     from workflows.step3_runtime_config import Step3RuntimeConfig
 
     calls: list[tuple[str, str, str | None]] = []
+    monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
     monkeypatch.setenv("EFFICIENCY_API_KEY", "eff-key")
     monkeypatch.setenv("EFFICIENCY_MODEL", "eff-model")
     monkeypatch.setenv("EFFICIENCY_BASE_URL", "https://efficiency.example/v1")
@@ -50,6 +51,7 @@ def test_call_track_report_falls_back_to_gemini_after_efficiency_failure(monkeyp
     from workflows.step3_runtime_config import Step3RuntimeConfig
 
     calls: list[tuple[str, str, str | None]] = []
+    monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
     monkeypatch.setenv("GEMINI_API_KEY", "gem-key")
     monkeypatch.setenv("GEMINI_MODEL", "gemini-main")
 
@@ -86,6 +88,7 @@ def test_call_track_report_falls_back_to_gemini_after_efficiency_failure(monkeyp
 def test_step3_llm_routes_include_gemini_when_efficiency_primary(monkeypatch):
     from workflows.step3_llm import build_step3_llm_routes
 
+    monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
     monkeypatch.setenv("GEMINI_API_KEY", "gem-key")
     monkeypatch.setenv("GEMINI_MODEL", "gemini-main")
 
@@ -100,9 +103,51 @@ def test_step3_llm_routes_include_gemini_when_efficiency_primary(monkeypatch):
     assert routes[1]["model"] == "gemini-main"
 
 
+def test_call_track_report_falls_back_to_deepseek_before_gemini_after_efficiency_failure(monkeypatch):
+    import workflows.step3_llm as step3_llm
+    from workflows.step3_llm import call_track_report
+    from workflows.step3_runtime_config import Step3RuntimeConfig
+
+    calls: list[tuple[str, str, str | None]] = []
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "ds-key")
+    monkeypatch.delenv("DEEPSEEK_MODEL", raising=False)
+    monkeypatch.setenv("GEMINI_API_KEY", "gem-key")
+    monkeypatch.setenv("GEMINI_MODEL", "gemini-main")
+
+    def fake_call_llm(**kwargs):
+        calls.append((kwargs["provider"], kwargs["model"], kwargs.get("base_url")))
+        if kwargs["provider"] == "efficiency":
+            raise RuntimeError('HTTP 404: model_not_found ("gpt-5.6-luna")')
+        return "## 💀 逻辑破产\n- 无\n\n## ⏳ 储备营地\n- 无\n\n## 🏹 处于起跳板\n- 000001"
+
+    monkeypatch.setattr(step3_llm, "call_llm", fake_call_llm)
+
+    ok, report, used_model = call_track_report(
+        track="Trend",
+        system_prompt="system",
+        user_message="user",
+        model="gpt-5.6-luna",
+        api_key="eff-key",
+        selected_codes=["000001"],
+        selected_df=pd.DataFrame([{"code": "000001"}]),
+        provider="efficiency",
+        llm_base_url="https://efficiency.example/v1",
+        runtime_config=Step3RuntimeConfig(),
+    )
+
+    assert ok is True
+    assert "处于起跳板" in report
+    assert used_model == "DeepSeek:deepseek-v4-flash"
+    assert calls == [
+        ("efficiency", "gpt-5.6-luna", "https://efficiency.example/v1"),
+        ("deepseek", "deepseek-v4-flash", "https://api.deepseek.com/v1"),
+    ]
+
+
 def test_step3_llm_routes_allow_efficiency_when_gemini_key_missing(monkeypatch):
     from workflows.step3_llm import build_step3_llm_routes
 
+    monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
     monkeypatch.setenv("EFFICIENCY_API_KEY", "eff-key")
     monkeypatch.setenv("EFFICIENCY_MODEL", "eff-model")
     monkeypatch.setenv("EFFICIENCY_BASE_URL", "https://efficiency.example/v1")

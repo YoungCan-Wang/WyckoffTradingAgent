@@ -121,11 +121,11 @@ def missing_llm_config(provider: str, step3_skip_llm: bool, skip_step4: bool, st
 def log_llm_config(provider: str, llm_base_url: str, base_url_env_key: str, logs_path: str | None, log_fn) -> None:
     if provider in OPENAI_COMPATIBLE_BASE_URLS:
         log_fn(f"LLM base_url: {llm_base_url or '(empty)'} (env={base_url_env_key})", logs_path)
-    fallback = _step3_fallback_default(provider)
-    if _provider_ready(fallback):
-        _, model, _ = get_provider_credentials(fallback)
-        label = {"gemini": "Gemini", "efficiency": "Efficiency"}.get(fallback, fallback)
-        log_fn(f"Step3 {label} 兜底已配置: model={model}", logs_path)
+    labels = {"gemini": "Gemini", "efficiency": "Efficiency", "deepseek": "DeepSeek"}
+    for fallback in provider_fallbacks("STEP3_LLM_FALLBACK_PROVIDERS", _step3_fallback_default(provider)):
+        if fallback != provider and _provider_ready(fallback):
+            _, model, _ = get_provider_credentials(fallback)
+            log_fn(f"Step3 {labels.get(fallback, fallback)} 兜底已配置: model={model}", logs_path)
 
 
 def daily_job_preflight_exit_code(args: argparse.Namespace, cfg: DailyJobConfig, log_fn: Callable) -> int | None:
@@ -158,4 +158,4 @@ def _provider_ready(provider: str) -> bool:
 
 
 def _step3_fallback_default(provider: str) -> str:
-    return "efficiency" if provider == "gemini" else "gemini"
+    return "deepseek,efficiency" if provider == "gemini" else "deepseek,gemini"

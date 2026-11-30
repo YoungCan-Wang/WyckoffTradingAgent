@@ -14,13 +14,13 @@ from workflows.step4_models import Step4DecisionResult, Step4InputContext, Step4
 logger = logging.getLogger(__name__)
 
 
-#: Step4 决策模型的备用 provider。主 provider 返回空内容或抛错时依次尝试。
+#: Step4 决策模型的备用 provider。主 provider 返回空内容或抛错时依次尝试（优先 DeepSeek，再试 Gemini）。
 #:
 #: 2026-08-10 补齐：此前 Step4 只调一个 provider，一次异常就 return llm_failed，
 #: 整条 OMS 链路随之 exit 1——8/9 与 8/10 连续两天因「OpenAI 兼容接口返回内容为空」
 #: 完全停摆，期间连持仓与止损状态都看不到。Step3 早有 llm_fallback_providers 机制，
 #: Step4 反而没有，而 Step4 的输出是直接驱动下单的那一环。
-_STEP4_FALLBACK_PROVIDERS = ("gemini", "efficiency", "1route", "deepseek")
+_STEP4_FALLBACK_PROVIDERS = ("deepseek", "gemini", "efficiency", "1route")
 
 
 def _call_with_fallback(options: Step4RunOptions, context: Step4InputContext) -> str | None:
