@@ -4457,3 +4457,121 @@ def test_board_aware_chip_health_and_equal_risk_sizing() -> None:
         == ""
     )
     assert "200股" in tc.format_order_sizing_plan("688001.SH", 49.0, 50.0, 47.75, (40000.0, None))
+
+
+def test_mainline_evening_review_excludes_speculative_streaks_and_filters_inst_dumps(tmp_path) -> None:
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("evening_review", SCRIPT_PATH.parent / "evening_review.py")
+    assert spec and spec.loader
+    er = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(er)
+
+    quotes = {
+        "000001.SH": {
+            "prev_close": 3500.0,
+            "open": 3510.0,
+            "last_price": 3550.0,
+            "high": 3560.0,
+            "low": 3505.0,
+            "amount": 9000e8,
+        },
+        "399001.SZ": {
+            "prev_close": 11000.0,
+            "open": 11050.0,
+            "last_price": 11200.0,
+            "high": 11250.0,
+            "low": 11020.0,
+            "amount": 11000e8,
+        },
+        "399006.SZ": {
+            "prev_close": 2400.0,
+            "open": 2410.0,
+            "last_price": 2480.0,
+            "high": 2490.0,
+            "low": 2405.0,
+            "amount": 5000e8,
+        },
+        "588000.SH": {
+            "symbol": "588000.SH",
+            "prev_close": 1.45,
+            "open": 1.46,
+            "last_price": 1.50,
+            "high": 1.51,
+            "low": 1.455,
+            "amount": 180e8,
+            "volume": 180e8 / 1.485,
+            "ext": {"name": "科创50ETF华夏"},
+        },
+        "588200.SH": {
+            "symbol": "588200.SH",
+            "prev_close": 0.92,
+            "open": 0.93,
+            "last_price": 0.97,
+            "high": 0.975,
+            "low": 0.925,
+            "amount": 60e8,
+            "volume": 60e8 / 0.95,
+            "ext": {"name": "科创芯片ETF"},
+        },
+        "300003.SZ": {
+            "symbol": "300003.SZ",
+            "prev_close": 20.0,
+            "open": 20.2,
+            "last_price": 21.1,
+            "high": 21.2,
+            "low": 20.1,
+            "amount": 12e8,
+            "volume": 12e8 / 20.8,
+            "ext": {"name": "核心中军甲"},
+        },
+        "300567.SZ": {
+            "symbol": "300567.SZ",
+            "prev_close": 50.0,
+            "open": 51.0,
+            "last_price": 54.0,
+            "high": 54.2,
+            "low": 50.8,
+            "amount": 15e8,
+            "volume": 15e8 / 53.0,
+            "ext": {"name": "暗出样本乙"},
+        },
+    }
+    l2_map = {
+        "300003": {
+            "name": "核心中军甲",
+            "sector": "半导体",
+            "rps": 72.0,
+            "stage": "候选池已捕获",
+            "funnel_tag": "🏆3日候选连入",
+        },
+        "300567": {
+            "name": "暗出样本乙",
+            "sector": "设备",
+            "rps": 75.0,
+            "stage": "候选池已捕获",
+            "funnel_tag": "🏆3日候选连入",
+        },
+    }
+    lhb = {
+        "inst_buy": [{"code": "300339.SZ", "name": "核心样本", "pct": 20.0, "inst_yi": 4.23}],
+        "inst_sell": [{"code": "300567.SZ", "name": "暗出样本乙", "pct": 20.0, "inst_yi": -1.83}],
+        "sell_blacklist": {"300567"},
+    }
+    holdings = {"588000.SH": {"cost": 1.46, "stop": 1.41, "role": "ATK"}}
+    title, body = er.build_evening_review_card(
+        "2026-11-30",
+        quotes,
+        holdings,
+        l2_map,
+        [],
+        lhb,
+        {"date": "2026-11-30", "red": 4500},
+        alert_log_path=tmp_path / "missing.jsonl",
+        capital=(50000.0, None),
+    )
+    assert "1️⃣" in body and "4️⃣" in body and "连板" not in body and "股吧" not in body
+    assert "300339" in body and "300567" in body.split("4️⃣")[0]
+    assert "300567.SZ" not in body.split("4️⃣")[1]
+    assert "300003.SZ" in body.split("4️⃣")[1] and "建议买入区间" in body.split("4️⃣")[1] and "📦建议" in body.split("4️⃣")[1]
+    assert "588200.SH" in body.split("4️⃣")[1] and "588000.SH" in title or "主线验钞" in title
