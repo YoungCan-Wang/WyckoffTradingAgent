@@ -4217,3 +4217,69 @@ def test_post_surge_pullback_and_etf_prev_nav_premium_guard(tmp_path) -> None:
     assert reg_w == "WASHOUT_FIRST_DAY"
     # Avoid unused-var lint on radar loader
     assert hasattr(radar, "_resolve_chip_context")
+
+
+def test_ws_core_breakout_blocks_underwater_bounce_and_extended_rps() -> None:
+    from collections import deque
+
+    ws_mod = _load_ws_daemon_module()
+    t0 = 1000.0
+    t1 = t0 + 30.0
+    l2_map = {
+        "300001": {"name": "水下反弹股", "sector": "电子", "rps": 70.0, "stage": "候选池已捕获"},
+        "300940": {"name": "南极光高位", "sector": "元器件", "rps": 91.0, "stage": "候选池已捕获"},
+        "300002": {"name": "高偏离股", "sector": "软件", "rps": 68.0, "stage": "候选池已捕获"},
+        "300003": {"name": "健康突破股", "sector": "半导", "rps": 68.0, "stage": "候选池已捕获"},
+    }
+    quotes = {
+        "300001.SZ": {
+            "symbol": "300001.SZ",
+            "prev_close": 20.0,
+            "open": 19.60,
+            "last_price": 19.93,
+            "high": 19.95,
+            "low": 19.45,
+            "amount": 1.5e8,
+            "volume": 1.5e8 / 19.85,
+        },
+        "300940.SZ": {
+            "symbol": "300940.SZ",
+            "prev_close": 20.0,
+            "open": 20.02,
+            "last_price": 20.46,
+            "high": 20.50,
+            "low": 19.98,
+            "amount": 1.5e8,
+            "volume": 1.5e8 / 20.30,
+        },
+        "300002.SZ": {
+            "symbol": "300002.SZ",
+            "prev_close": 20.0,
+            "open": 20.00,
+            "last_price": 20.42,
+            "high": 20.45,
+            "low": 19.95,
+            "amount": 1.5e8,
+            "volume": 1.5e8 / 20.00,
+        },
+        "300003.SZ": {
+            "symbol": "300003.SZ",
+            "prev_close": 20.0,
+            "open": 20.05,
+            "last_price": 20.46,
+            "high": 20.50,
+            "low": 20.00,
+            "amount": 1.5e8,
+            "volume": 1.5e8 / 20.30,
+        },
+    }
+    ring = {
+        "300001.SZ": deque([(t0, -2.40, 1.2)]),
+        "300940.SZ": deque([(t0, 0.20, 1.2)]),
+        "300002.SZ": deque([(t0, 0.00, 1.2)]),
+        "300003.SZ": deque([(t0, 0.20, 1.2)]),
+    }
+    _, recs, _ = ws_mod._eval_core_breakouts(quotes, ring, {}, l2_map, set(), {}, t1)
+    assert len(recs) == 1
+    assert recs[0]["kind"] == "ws_core_breakout"
+    assert recs[0]["symbol"] == "300003.SZ"

@@ -401,7 +401,14 @@ def _eval_core_breakouts(
         sec = meta.get("sector") or "自选"
         anchor = _oldest_within_window(ring_buf.get(sym), now_ts)
         d_pct = (m["pct"] - anchor[1]) if anchor is not None else 0.0
-        fast_hit = anchor is not None and d_pct >= 2.0 and m["open_pct"] <= 3.0
+        fast_hit = (
+            anchor is not None
+            and d_pct >= 2.0
+            and m["pct"] >= 1.0
+            and 0.0 <= m["vwap_dev"] <= 1.8
+            and m["open_pct"] <= 3.0
+            and (is_watch or float(meta.get("rps") or 0.0) <= 88.0)
+        )
         watch_hit = is_watch and m["pct"] >= 3.5 and m["upper_wick_pct"] <= 1.0
         if fast_hit and _check_cooldown(cooldowns, f"L2:ws_breakout:{sym}", now_ts, window=3600):
             lines.append(
