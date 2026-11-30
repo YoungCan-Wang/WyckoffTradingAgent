@@ -64,6 +64,20 @@ def _is_meta_risk_blocked(meta: dict[str, Any] | None) -> bool:
     return str(meta.get("stage") or "") == "风控拦截" or bool(str(meta.get("risk_signal") or "").strip())
 
 
+def wyckoff_chip_base_tier(meta: dict[str, Any] | None) -> int:
+    """Canonical anti-A-kill chip-base gate: 2=L2+L3/multi-day/pre_breakout, 1=L2 base, 0=reject."""
+    if not meta or _is_meta_risk_blocked(meta) or bool(meta.get("t1_isolated_spike")):
+        return 0
+    if float(meta.get("rps") or 0.0) > 88.0:
+        return 0
+    is_multi = meta.get("funnel_tag") in ("🔥3日L2+L3连入", "🏆3日候选连入", "🔥2日L2+L3连入", "♻️T-2洗盘回流")
+    is_pre = bool(meta.get("shadow_lane") == "pre_breakout" and meta.get("l3_eligible") is not False)
+    has_l2 = bool(meta.get("l2_eligible")) or meta.get("shadow_lane") == "rotation_setup"
+    if not (is_multi or is_pre or has_l2):
+        return 0
+    return 2 if (is_multi or is_pre or bool(meta.get("l3_eligible"))) else 1
+
+
 MAINLINE_SUPER_GROUPS: dict[str, set[str]] = {
     "大医药": {"化学制药", "中成药", "医药商业", "生物制药", "医疗保健"},
     "商贸零售/酒旅": {"百货", "超市连锁", "酒店餐饮", "旅游景点", "旅游服务", "商业连锁", "其他商业"},
@@ -1687,7 +1701,7 @@ def _pick_strike_equities(
         if not meta or _is_meta_risk_blocked(meta):
             continue
         is_3d = meta.get("funnel_tag") == "🏆3日候选连入"
-        is_cand = meta.get("stage") == "候选池已捕获"
+        is_cand = bool(meta.get("stage") == "候选池已捕获" and wyckoff_chip_base_tier(meta) >= 1)
         is_pre = bool(meta.get("shadow_lane") == "pre_breakout" and meta.get("l3_eligible") is not False)
         if not (is_3d or is_cand or is_pre):
             continue

@@ -4547,6 +4547,17 @@ def test_mainline_evening_review_excludes_speculative_streaks_and_filters_inst_d
             "volume": 40e8 / 10.7,
             "ext": {"name": "高企A杀样本"},
         },
+        "601609.SH": {
+            "symbol": "601609.SH",
+            "prev_close": 10.0,
+            "open": 10.1,
+            "last_price": 10.4,
+            "high": 10.45,
+            "low": 10.05,
+            "amount": 5e8,
+            "volume": 5e8 / 10.25,
+            "ext": {"name": "非主线冷门样本"},
+        },
     }
     l2_map = {
         "300003": {
@@ -4578,6 +4589,16 @@ def test_mainline_evening_review_excludes_speculative_streaks_and_filters_inst_d
             "channels": [],
             "stage": "候选池已捕获",
             "funnel_tag": "",
+        },
+        "601609": {
+            "name": "非主线冷门样本",
+            "sector": "铜",
+            "rps": 15.0,
+            "l2_eligible": True,
+            "l3_eligible": True,
+            "channels": ["地量蓄势"],
+            "stage": "候选池已捕获",
+            "funnel_tag": "🔥3日L2+L3连入",
         },
     }
     lhb = {
@@ -4644,6 +4665,7 @@ def test_mainline_evening_review_excludes_speculative_streaks_and_filters_inst_d
     assert "300339" in body and "300567" in body.split("4️⃣")[0]
     assert "300567.SZ" not in body.split("4️⃣")[1]
     assert "300324.SZ" not in body
+    assert "601609.SH" not in body
     assert "300003.SZ" in body.split("4️⃣")[1] and "🌡️风向标共振" in body.split("4️⃣")[1]
     assert "RPS72" in body.split("4️⃣")[1] and "L2+L3" in body.split("4️⃣")[1]
     assert "建议买入区间" in body.split("4️⃣")[1] and "📦建议" in body.split("4️⃣")[1]
