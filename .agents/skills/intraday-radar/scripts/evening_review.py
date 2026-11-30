@@ -36,6 +36,8 @@ from telegraph_catalysts import (  # noqa: E402
     _passes_board_liquidity,
     board_limit_scale,
     board_stop_pct,
+    check_symbol_chip_overhang,
+    fetch_daily_chip_bars,
     format_order_sizing_plan,
     is_intraday_chip_healthy,
     parse_capital_spec,
@@ -363,6 +365,39 @@ def _build_step2_wave_audit(date_iso: str, alert_log_path: Path) -> list[str]:
     return lines
 
 
+def _wyckoff_chip_base_tier(meta: dict[str, Any]) -> int:
+    """Return 2 for L2+L3 / pre_breakout chip base, 1 for L2 accumulation base, 0 for high-RPS flyers."""
+    if not meta or is_risk_blocked(meta) or bool(meta.get("t1_isolated_spike")):
+        return 0
+    rps = float(meta.get("rps") or 0.0)
+    if not (0.0 < rps <= 82.0):
+        return 0
+    has_l2 = bool(meta.get("l2_eligible")) or meta.get("shadow_lane") in ("pre_breakout", "rotation_setup")
+    if not has_l2:
+        return 0
+    if (
+        bool(meta.get("l3_eligible"))
+        or int(meta.get("streak_days") or 0) >= 2
+        or meta.get("funnel_tag") in ("🔥3日L2+L3连入", "🏆3日候选连入", "♻️T-2洗盘回流")
+        or meta.get("shadow_lane") == "pre_breakout"
+    ):
+        return 2
+    return 1
+
+
+def _is_daily_chip_safe(sym: str, last: float, bars: list[dict[str, Any]] | None) -> bool:
+    """Reject trapped upper-shadow needles and 5-day overextended parabolic ramps (anti-A-kill)."""
+    if not bars:
+        return True
+    if check_symbol_chip_overhang(last, bars, sym):
+        return False
+    scale = board_limit_scale(sym)
+    cap_5d = 16.0 if scale == 1.0 else (24.0 if scale == 2.0 else 32.0)
+    if len(bars) >= 3 and (last / max(float(bars[0]["close"]), 1e-6) - 1.0) * 100.0 >= cap_5d:
+        return False
+    return True
+
+
 def _build_step3_holdings_wave_plan(
     holdings: dict[str, dict[str, Any]],
     quotes: dict[str, dict[str, Any]],
@@ -383,6 +418,12 @@ def _build_step3_holdings_wave_plan(
         last, cost, stop = m["last"], float(info["cost"]), float(info["stop"])
         fmt = ".3f" if is_etf(sym) else ".2f"
         pnl_pct = (last / cost - 1.0) * 100.0 if cost > 0 else 0.0
+        if stop > 0 and last < stop:
+            lines.append(
+                f"- **`{sym}` {m['name']}**：收 **{last:{fmt}} ({m['pct']:+.2f}%)** | 浮盈 **{pnl_pct:+.2f}%** | "
+                f"处理：⚠️现价低于原止损 **{stop:{fmt}}**（被套老仓严禁补仓摊平，借反弹滞涨破均线优先减亏腾笼换入 L2+L3 底座票）。"
+            )
+            continue
         be_px = cost * 1.04
         high_t = last * 1.035
         half_px = (float((quotes.get(sym) or {}).get("open") or last) + last) / 2.0
@@ -395,21 +436,14 @@ def _build_step3_holdings_wave_plan(
     return lines
 
 
-def _build_step4_mainline_pullbacks(
+def _pick_step4_etf_lines(
     quotes: dict[str, dict[str, Any]],
     holdings: dict[str, dict[str, Any]],
-    l2_map: dict[str, dict[str, Any]],
-    watch_symbols: list[str],
-    sell_blacklist: set[str],
     capital: tuple[float, float | None] | None,
-    wind_vanes: list[dict[str, Any]] | None = None,
+    vane_themes: set[str],
+    vane_etf_codes: set[str],
 ) -> list[str]:
-    lines = ["**4️⃣ 明日主线 ETF & 容量中军低吸备选（回踩区间 + 等风险股数）**"]
-    vane_themes = {str(v.get("theme") or "") for v in (wind_vanes or [])}
-    vane_etf_codes = {
-        code.strip() for v in (wind_vanes or []) for code in str(v.get("etf_anchor") or "").split("/") if code.strip()
-    }
-    etf_rows: list[tuple[tuple[int, float], str]] = []
+    etf_rows: list[tuple[tuple[int, float], str, str]] = []
     etf_pool = dict.fromkeys([*CORE_ETFS, *(sym for _, sym, _ in THEME_ETF_UNIVERSE)])
     for sym in etf_pool:
         if sym in holdings:
@@ -420,21 +454,43 @@ def _build_step4_mainline_pullbacks(
         last = m["last"]
         buy_lo, buy_hi, stop_px = last * 0.988, last * 0.998, last * 0.968
         sz = format_order_sizing_plan(sym, buy_lo, buy_hi, stop_px, capital, tier="CORE_ETF")
-        vane_hit = sym in vane_etf_codes or _ETF_THEME_NAME_MAP.get(sym, "") in vane_themes
+        th_key = _ETF_THEME_NAME_MAP.get(sym, sym)
+        vane_hit = sym in vane_etf_codes or th_key in vane_themes
         vane_tag = " 🌡️风向标共振" if vane_hit else ""
         etf_rows.append(
             (
                 (int(vane_hit), m["pct"] * 10 + min(m["amt_yi"], 100.0) * 0.1),
+                th_key,
                 f"- 🅰️ **`{sym}` {m['name']}**{vane_tag}（收 `{last:.3f}/{m['pct']:+.2f}%` 额{m['amt_yi']:.0f}亿）："
                 f"回踩建议买入区间 **`{buy_lo:.3f}~{buy_hi:.3f}`** | 🛑-3%止损 **{stop_px:.3f}**"
                 + (f" | {sz}" if sz else ""),
             )
         )
-    etf_rows.sort(reverse=True)
-    lines.extend([r[1] for r in etf_rows[:2]] or ["- 🅰️ 暂聚焦现有主线宽基回踩承接，明日再看 `09:50` 主航道扩散度。"])
+    etf_rows.sort(key=lambda x: x[0], reverse=True)
+    picked: list[str] = []
+    seen_themes: set[str] = set()
+    for _, th_key, line in etf_rows:
+        if th_key in seen_themes:
+            continue
+        seen_themes.add(th_key)
+        picked.append(line)
+        if len(picked) >= 2:
+            break
+    return picked or ["- 🅰️ 暂聚焦现有主线宽基回踩承接，明日再看 `09:50` 主航道扩散度。"]
 
+
+def _pick_step4_chip_base_stocks(
+    quotes: dict[str, dict[str, Any]],
+    holdings: dict[str, dict[str, Any]],
+    l2_map: dict[str, dict[str, Any]],
+    watch_symbols: list[str],
+    sell_blacklist: set[str],
+    capital: tuple[float, float | None] | None,
+    vane_themes: set[str],
+    daily_bars: dict[str, list[dict[str, Any]]] | None,
+) -> list[str]:
     watch_set = {w[:6] for w in watch_symbols}
-    stock_rows: list[tuple[tuple[int, int, float], str]] = []
+    stock_rows: list[tuple[tuple[int, int, int, float], str]] = []
     for sym, q in quotes.items():
         code6 = sym[:6]
         if is_etf(sym) or sym in holdings or code6 in sell_blacklist:
@@ -442,20 +498,20 @@ def _build_step4_mainline_pullbacks(
         if code6.startswith(("000001", "399", "000688", "000852")) and sym in CORE_INDICES:
             continue
         meta = l2_map.get(code6) or {}
-        if is_risk_blocked(meta) and code6 not in watch_set:
+        if is_risk_blocked(meta):
+            continue
+        tier = _wyckoff_chip_base_tier(meta)
+        if tier == 0:
             continue
         m = compute_quote_metrics(q)
         scale = board_limit_scale(sym)
-        if not m or not _passes_board_liquidity(sym, m["amt_yi"], 8.0):
+        if not m or not _passes_board_liquidity(sym, m["amt_yi"], 3.5):
             continue
-        if not (1.5 <= m["pct"] <= (9.2 if scale == 1.0 else (14.0 if scale == 2.0 else 20.0))):
+        if not (1.0 <= m["pct"] <= (8.2 if scale == 1.0 else (12.0 if scale == 2.0 else 16.0))):
             continue
         if not is_intraday_chip_healthy(q, m["last"], m["prev_close"], m["vwap"]):
             continue
-        rps = float(meta.get("rps") or 0.0)
-        if code6 not in watch_set and not (
-            rps <= 88.0 or meta.get("funnel_tag") == "🏆3日候选连入" or meta.get("stage") == "候选池已捕获"
-        ):
+        if not _is_daily_chip_safe(sym, m["last"], (daily_bars or {}).get(sym)):
             continue
         last = m["last"]
         buy_lo, buy_hi = last * 0.986, last * 0.998
@@ -470,22 +526,45 @@ def _build_step4_mainline_pullbacks(
             or ("AI应用/软件" in vane_themes and sec in ("软件服务", "IT设备", "互联网", "文化传媒"))
             or ("半导体/芯片" in vane_themes and sec in ("半导体", "元器件"))
         )
-        tag = (
-            "⭐自选"
-            if code6 in watch_set
-            else ("🏆3日候选" if meta.get("funnel_tag") == "🏆3日候选连入" else "🏛️容量中军")
-        )
+        chans = "+".join(str(c).replace("通道", "").replace("蓄势", "") for c in (meta.get("channels") or [])[:2])
+        chans = chans or str(meta.get("shadow_lane") or "L2")
+        rps_v = float(meta.get("rps") or 0.0)
+        base_lbl = meta.get("funnel_tag") or ("🔥L2+L3底座" if tier == 2 else "🧱L2底座")
+        tag = f"{'⭐自选·' if code6 in watch_set else ''}{base_lbl}·{chans}·RPS{rps_v:.0f}"
         vane_badge = " 🌡️风向标共振" if theme_hit else ""
         stock_rows.append(
             (
-                (int(code6 in watch_set), int(theme_hit), m["amt_yi"]),
+                (tier, int(code6 in watch_set), int(theme_hit), m["amt_yi"]),
                 f"- 🅱️ **[{tag}] `{sym}` {meta.get('name') or m['name']}**{vane_badge}（收 `{last:.2f}/{m['pct']:+.2f}%` 额{m['amt_yi']:.1f}亿）："
                 f"禁追高开>2.5%，建议买入区间 **`{buy_lo:.2f}~{buy_hi:.2f}`** | 🛑-{stop_pct:g}%止损 **{stop_px:.2f}**"
                 + (f" | {sz}" if sz else ""),
             )
         )
     stock_rows.sort(reverse=True)
-    lines.extend([r[1] for r in stock_rows[:3]])
+    return [r[1] for r in stock_rows[:3]]
+
+
+def _build_step4_mainline_pullbacks(
+    quotes: dict[str, dict[str, Any]],
+    holdings: dict[str, dict[str, Any]],
+    l2_map: dict[str, dict[str, Any]],
+    watch_symbols: list[str],
+    sell_blacklist: set[str],
+    capital: tuple[float, float | None] | None,
+    wind_vanes: list[dict[str, Any]] | None = None,
+    daily_bars: dict[str, list[dict[str, Any]]] | None = None,
+) -> list[str]:
+    lines = ["**4️⃣ 明日主线 ETF & L2+L3 筹码底座标的低吸备选（防高位悬空 A 杀 · 等风险整手）**"]
+    vane_themes = {str(v.get("theme") or "") for v in (wind_vanes or [])}
+    vane_etf_codes = {
+        code.strip() for v in (wind_vanes or []) for code in str(v.get("etf_anchor") or "").split("/") if code.strip()
+    }
+    lines.extend(_pick_step4_etf_lines(quotes, holdings, capital, vane_themes, vane_etf_codes))
+    lines.extend(
+        _pick_step4_chip_base_stocks(
+            quotes, holdings, l2_map, watch_symbols, sell_blacklist, capital, vane_themes, daily_bars
+        )
+    )
     return lines
 
 
@@ -501,6 +580,7 @@ def build_evening_review_card(
     capital: tuple[float, float | None] | None = None,
     rolling_5d: list[dict[str, Any]] | None = None,
     wind_vanes: list[dict[str, Any]] | None = None,
+    daily_bars: dict[str, list[dict[str, Any]]] | None = None,
 ) -> tuple[str, str]:
     """Assemble the pure 4-step mainline & institutional-flow evening battle card."""
     title = f"🧭【18:05 主线验钞与明日波段计划】{date_iso} 机构主线+容量低吸"
@@ -512,7 +592,14 @@ def build_evening_review_card(
         *_build_step3_holdings_wave_plan(holdings, quotes),
         "",
         *_build_step4_mainline_pullbacks(
-            quotes, holdings, l2_map, watch_symbols, lhb["sell_blacklist"], capital, wind_vanes=wind_vanes
+            quotes,
+            holdings,
+            l2_map,
+            watch_symbols,
+            lhb["sell_blacklist"],
+            capital,
+            wind_vanes=wind_vanes,
+            daily_bars=daily_bars,
         ),
     ]
     return title, "\n".join(sections)
@@ -524,18 +611,19 @@ def _collect_target_symbols(
     watch_symbols: list[str],
 ) -> list[str]:
     syms = [*CORE_INDICES, *holdings.keys(), *watch_symbols, *CORE_ETFS, *(s for _, s, _ in THEME_ETF_UNIVERSE)]
+    tiered: list[tuple[int, int, str]] = []
     for code6, meta in l2_map.items():
-        if not is_risk_blocked(meta) and (
-            meta.get("funnel_tag") == "🏆3日候选连入"
-            or meta.get("stage") == "候选池已捕获"
-            or meta.get("shadow_lane") == "pre_breakout"
-        ):
-            prefix = (
-                "SH"
-                if code6.startswith(("60", "68"))
-                else ("BJ" if code6.startswith(("92", "83", "87", "88", "43")) else "SZ")
-            )
-            syms.append(f"{code6}.{prefix}")
+        tier = _wyckoff_chip_base_tier(meta)
+        if tier > 0:
+            tiered.append((-tier, -int(meta.get("streak_days") or 0), code6))
+    tiered.sort()
+    for _, _, code6 in tiered:
+        prefix = (
+            "SH"
+            if code6.startswith(("60", "68"))
+            else ("BJ" if code6.startswith(("92", "83", "87", "88", "43")) else "SZ")
+        )
+        syms.append(f"{code6}.{prefix}")
         if len(syms) >= 240:
             break
     return list(dict.fromkeys(syms))
@@ -558,6 +646,15 @@ def main() -> None:
     holdings = parse_holdings_arg(args.holding)
     l2_map = load_wyckoff_l2_map(args.trace)
     quotes = fetch_sina_ohlc_batch(_collect_target_symbols(holdings, l2_map, args.watch))
+    cand_ranked: list[tuple[int, float, str]] = []
+    for sym, q in quotes.items():
+        if is_etf(sym) or float(q.get("amount") or 0.0) < 2.5e8:
+            continue
+        tier = _wyckoff_chip_base_tier(l2_map.get(sym[:6]) or {})
+        if tier > 0:
+            cand_ranked.append((tier, float(q.get("amount") or 0.0), sym))
+    cand_ranked.sort(reverse=True)
+    daily_bars = fetch_daily_chip_bars([s for _, _, s in cand_ranked[:20]], date_iso) if cand_ranked else {}
     lhb = fetch_dragon_tiger_summary(date_ymd)
     rolling_5d = fetch_rolling_5d_tape(date_ymd)
     wind_vanes = fetch_sector_wind_vanes(date_ymd)
@@ -573,6 +670,7 @@ def main() -> None:
         capital=parse_capital_spec(args.capital),
         rolling_5d=rolling_5d,
         wind_vanes=wind_vanes,
+        daily_bars=daily_bars,
     )
     open_id = "" if args.dry_run else resolve_lark_open_id(args.user_id)
     msg_id = send_feishu_tiered_alert(title, body, level="L1", user_open_id=open_id, dry_run=args.dry_run)

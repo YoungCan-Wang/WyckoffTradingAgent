@@ -4536,21 +4536,48 @@ def test_mainline_evening_review_excludes_speculative_streaks_and_filters_inst_d
             "volume": 15e8 / 53.0,
             "ext": {"name": "暗出样本乙"},
         },
+        "300324.SZ": {
+            "symbol": "300324.SZ",
+            "prev_close": 10.0,
+            "open": 10.2,
+            "last_price": 11.0,
+            "high": 11.1,
+            "low": 10.1,
+            "amount": 40e8,
+            "volume": 40e8 / 10.7,
+            "ext": {"name": "高企A杀样本"},
+        },
     }
     l2_map = {
         "300003": {
             "name": "核心中军甲",
             "sector": "半导体",
             "rps": 72.0,
+            "l2_eligible": True,
+            "l3_eligible": True,
+            "channels": ["地量蓄势"],
             "stage": "候选池已捕获",
-            "funnel_tag": "🏆3日候选连入",
+            "funnel_tag": "🔥3日L2+L3连入",
         },
         "300567": {
             "name": "暗出样本乙",
             "sector": "设备",
             "rps": 75.0,
+            "l2_eligible": True,
+            "l3_eligible": True,
+            "channels": ["地量蓄势"],
             "stage": "候选池已捕获",
             "funnel_tag": "🏆3日候选连入",
+        },
+        "300324": {
+            "name": "高企A杀样本",
+            "sector": "软件服务",
+            "rps": 99.7,
+            "l2_eligible": False,
+            "l3_eligible": False,
+            "channels": [],
+            "stage": "候选池已捕获",
+            "funnel_tag": "",
         },
     }
     lhb = {
@@ -4616,6 +4643,8 @@ def test_mainline_evening_review_excludes_speculative_streaks_and_filters_inst_d
     assert "当前 **1/3** 仓" in body
     assert "300339" in body and "300567" in body.split("4️⃣")[0]
     assert "300567.SZ" not in body.split("4️⃣")[1]
+    assert "300324.SZ" not in body
     assert "300003.SZ" in body.split("4️⃣")[1] and "🌡️风向标共振" in body.split("4️⃣")[1]
+    assert "RPS72" in body.split("4️⃣")[1] and "L2+L3" in body.split("4️⃣")[1]
     assert "建议买入区间" in body.split("4️⃣")[1] and "📦建议" in body.split("4️⃣")[1]
     assert "588200.SH" in body.split("4️⃣")[1] and "主线验钞" in title
