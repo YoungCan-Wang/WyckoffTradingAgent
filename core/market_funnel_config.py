@@ -33,6 +33,12 @@ def funnel_config_for_market(market: str, *, trading_days: int = 320, min_avg_am
         funnel_cfg.sos_vol_ratio = 3.2
         funnel_cfg.spring_vol_ratio = 1.3
         funnel_cfg.evr_max_rise = 3.0
+        # #458/#460 把 SOS/LPS/compression 设为全局默认关闭，依据只有 A 股回测；美股
+        # 因共用默认值被一并关掉，上面的 SOS 参数随之失效。美股显式恢复 9-20 前的形态集，
+        # 不再跟随 A 股默认值漂移。注意 SOS/EVR 的分数是量比，仙股爆量可上千，不是质量分。
+        funnel_cfg.enable_sos_trigger = True
+        funnel_cfg.enable_lps_trigger = True
+        funnel_cfg.enable_compression_trigger = True
     elif market == "hk":
         apply_hk_funnel_cfg(funnel_cfg, min_avg_amount=min_avg_amount)
 

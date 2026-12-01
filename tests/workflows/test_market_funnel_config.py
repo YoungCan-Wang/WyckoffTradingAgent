@@ -5,6 +5,7 @@ from datetime import date
 
 from core.backtest_run import _base_funnel_config
 from core.market_funnel_config import funnel_config_for_market
+from core.wyckoff_engine import FunnelConfig
 from workflows.backtest import BacktestWorkflowRequest, _build_run_config
 
 
@@ -16,6 +17,17 @@ def test_funnel_config_for_market_has_no_etf_special_case() -> None:
     assert etf_cfg.sos_vol_ratio == generic_cfg.sos_vol_ratio
     assert etf_cfg.evr_min_turnover == generic_cfg.evr_min_turnover
     assert etf_cfg.spring_vol_ratio == generic_cfg.spring_vol_ratio
+
+
+def test_us_keeps_sos_lps_compression_while_a_share_defaults_stay_off() -> None:
+    us_cfg = funnel_config_for_market("us")
+    hk_cfg = funnel_config_for_market("hk")
+    a_share_default = FunnelConfig()
+
+    for flag in ("enable_sos_trigger", "enable_lps_trigger", "enable_compression_trigger"):
+        assert getattr(us_cfg, flag) is True, flag
+        assert getattr(a_share_default, flag) is False, flag
+        assert getattr(hk_cfg, flag) is False, flag
 
 
 def test_backtest_base_funnel_config_matches_market_funnel_config_for_us_and_hk() -> None:
