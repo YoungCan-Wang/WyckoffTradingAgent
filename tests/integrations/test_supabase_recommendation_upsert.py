@@ -11,6 +11,15 @@ from integrations.recommendation_payload import (
 )
 
 
+class _FakeNotFilter:
+    def __init__(self, query: FakeSupabaseQuery) -> None:
+        self._query = query
+
+    def in_(self, key, values):
+        self._query.filters_not_in[str(key)] = list(values)
+        return self._query
+
+
 class FakeSupabaseClient:
     def __init__(
         self,
@@ -37,6 +46,7 @@ class FakeSupabaseQuery:
         self.payload: list[dict] = []
         self.filters_eq: dict[str, object] = {}
         self.filters_in: dict[str, list[object]] = {}
+        self.filters_not_in: dict[str, list[object]] = {}
 
     def select(self, *_args, **_kwargs):
         self.kind = "select"
@@ -66,13 +76,22 @@ class FakeSupabaseQuery:
         self.filters_in[str(key)] = list(values)
         return self
 
+    @property
+    def not_(self):
+        return _FakeNotFilter(self)
+
     def execute(self):
         if self.kind == "select":
             if self.client.fail_select:
                 raise RuntimeError("transient fetch failure")
             return SimpleNamespace(data=self.client.rows)
         if self.kind == "update":
-            record = {"payload": self.payload, "eq": self.filters_eq, "in": self.filters_in}
+            record = {
+                "payload": self.payload,
+                "eq": self.filters_eq,
+                "in": self.filters_in,
+                "not_in": self.filters_not_in,
+            }
             self.client.updates.append(record)
             return SimpleNamespace(data=[record])
         if (
@@ -420,8 +439,10 @@ def test_mark_ai_recommendations_updates_step3_springboard_fields(monkeypatch):
     )
 
     assert ok is True
-    assert client.updates[0]["payload"]["is_ai_recommended"] is False
-    assert client.updates[1]["payload"]["is_ai_recommended"] is True
+    assert client.updates[0]["payload"]["is_ai_recommended"] is True
+    assert client.updates[0]["in"] == {"code": [603373]}
+    assert client.updates[1]["payload"]["is_ai_recommended"] is False
+    assert client.updates[1]["not_in"] == {"code": [603373]}
     assert client.updates[2]["eq"] == {"recommend_date": 20260617, "code": 603373}
     assert client.updates[2]["payload"]["springboard_combo"] == "A+C"
     assert client.updates[2]["payload"]["springboard_met_count"] == 2

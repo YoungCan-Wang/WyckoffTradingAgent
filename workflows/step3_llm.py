@@ -235,10 +235,12 @@ def _repair_report_structure(
 
 
 def _has_required_sections(report: str) -> bool:
-    text = (report or "").replace(" ", "")
-    has_invalidated = "逻辑破产" in text
-    has_building = "储备营地" in text
-    has_springboard = "处于起跳板" in text
+    # Must be Markdown headings: bold-only「**处于起跳板**」曾让校验通过、抽取拿不到
+    # 代码，权威空池清空当日 is_ai_recommended。
+    headings = [line.strip() for line in str(report or "").splitlines() if line.strip().startswith("#")]
+    has_invalidated = any("逻辑破产" in h or "invalidated" in h.lower() for h in headings)
+    has_building = any("储备营地" in h or "building cause" in h.lower() for h in headings)
+    has_springboard = any("处于起跳板" in h or "on the springboard" in h.lower() for h in headings)
     return has_invalidated and has_building and has_springboard
 
 

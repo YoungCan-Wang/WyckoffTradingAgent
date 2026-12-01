@@ -175,6 +175,32 @@ def test_parse_step3_springboards_true_empty_extraction_is_authoritative():
     assert result == ([], {})
 
 
+def test_parse_step3_springboards_bold_only_labels_are_not_authoritative():
+    """Bold camp labels pass old substring checks but extraction needs # headings."""
+    report = (
+        "**逻辑破产**\n- 600001 放量破位\n\n"
+        "**储备营地**\n- 600002 差量能\n\n"
+        "**处于起跳板**\n- 600519 贵州茅台：确认起跳\n"
+    )
+    symbols = [
+        {"code": "600519", "signal_status": "confirmed"},
+        {"code": "600001", "signal_status": "confirmed"},
+        {"code": "600002", "signal_status": "confirmed"},
+    ]
+    assert parse_step3_springboards(report, symbols, None) is None
+
+
+def test_parse_step3_springboards_system_fallback_only_is_not_authoritative():
+    report = (
+        "# 审判\n"
+        "## 💀 逻辑破产（系统兜底）\n- 无\n\n"
+        "## ⏳ 储备营地（系统兜底）\n- 无\n\n"
+        "## 🏹 处于起跳板（系统兜底）\n- 无（模型未输出可操作标的，保持耐心观察）\n"
+    )
+    symbols = [{"code": "600519", "signal_status": "confirmed"}]
+    assert parse_step3_springboards(report, symbols, None) is None
+
+
 def test_run_step3_stage_empty_input_does_not_authoritative_mark():
     from workflows.daily_job_step3 import run_step3_stage
 

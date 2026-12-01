@@ -10,11 +10,16 @@ import integrations.supabase_portfolio as portfolio
 class _PagedTable:
     """Minimal PostgREST table stub that pages via range() and records cancel ids."""
 
-    def __init__(self, pages: list[list[dict]]):
+    def __init__(self, pages: list[list[dict]], *, fail_cancel_after: int | None = None):
         self.pages = pages
         self.cancelled_ids: list = []
+        self.restored: list[tuple[str, list]] = []
         self._mode = "select"
         self._range: tuple[int, int] | None = None
+        self._update_payload: dict | None = None
+        self._pending_ids: list | None = None
+        self.fail_cancel_after = fail_cancel_after
+        self._cancel_batches = 0
         self.not_ = self
         self.order_columns: list[str] = []
 
@@ -22,8 +27,9 @@ class _PagedTable:
         self._mode = "select"
         return self
 
-    def update(self, *_a, **_k):
+    def update(self, payload=None, *_a, **_k):
         self._mode = "update"
+        self._update_payload = dict(payload or {})
         return self
 
     def eq(self, *_a, **_k):
@@ -34,7 +40,7 @@ class _PagedTable:
 
     def in_(self, column: str, values):
         if self._mode == "update" and column == "id":
-            self.cancelled_ids.extend(list(values))
+            self._pending_ids = list(values)
         return self
 
     def order(self, column: str, *_a, **_k):
@@ -47,6 +53,16 @@ class _PagedTable:
 
     def execute(self):
         if self._mode == "update":
+            status = str((self._update_payload or {}).get("status") or "")
+            ids = list(self._pending_ids or [])
+            self._pending_ids = None
+            if status == "CANCELLED":
+                self._cancel_batches += 1
+                if self.fail_cancel_after is not None and self._cancel_batches > self.fail_cancel_after:
+                    raise RuntimeError("cancel chunk failed")
+                self.cancelled_ids.extend(ids)
+            elif ids:
+                self.restored.append((status, ids))
             return SimpleNamespace(data=[])
         start, _end = self._range or (0, portfolio._TRADE_ORDER_PAGE - 1)
         page_idx = start // portfolio._TRADE_ORDER_PAGE
@@ -78,6 +94,31 @@ def test_cancel_trade_orders_pages_past_500_and_cancels_all_active(monkeypatch):
     assert cancelled == portfolio._TRADE_ORDER_PAGE + 2
     assert {"live-buy", "live-exit"}.issubset(set(table.cancelled_ids))
     assert len(table.cancelled_ids) == portfolio._TRADE_ORDER_PAGE + 2
+
+
+def test_cancel_trade_orders_restores_when_second_chunk_fails(monkeypatch):
+    # >100 active tickets: chunk1 cancels, chunk2 raises; already-cancelled must be restored
+    # or supersede rollback would leave EXIT protection permanently CANCELLED.
+    rows = [{"id": f"t-{i}", "status": "APPROVED", "run_id": "prev"} for i in range(portfolio._CANCEL_ID_CHUNK + 3)]
+    table = _PagedTable([rows], fail_cancel_after=1)
+
+    monkeypatch.setattr(portfolio, "is_supabase_configured", lambda: True)
+    monkeypatch.setattr(portfolio, "require_server_write_context", lambda _op: None)
+    monkeypatch.setattr(portfolio, "_get_supabase_admin_client", lambda: SimpleNamespace(table=lambda _n: table))
+
+    try:
+        portfolio.cancel_trade_orders(
+            portfolio_id="P1",
+            trade_date="2026-10-14",
+            exclude_run_id="new-run",
+            raise_on_error=True,
+        )
+        raise AssertionError("expected cancel failure")
+    except RuntimeError as exc:
+        assert "cancel chunk failed" in str(exc)
+
+    assert len(table.cancelled_ids) == portfolio._CANCEL_ID_CHUNK
+    assert table.restored == [("APPROVED", table.cancelled_ids[: portfolio._CANCEL_ID_CHUNK])]
 
 
 def test_check_daily_run_exists_finds_full_oms_beyond_first_page(monkeypatch):

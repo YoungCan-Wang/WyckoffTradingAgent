@@ -192,25 +192,9 @@ def parse_step3_springboards(
     allowed_codes = [
         code for item in symbols_info if isinstance(item, dict) for code in [str(item.get("code", "")).strip()] if code
     ]
-    # No Step3 input (e.g. observe_only / allow_ai_review=False → empty
-    # step3_symbols_info) still produces an ok empty report that says the model
-    # was not run. extract_operation_pool_codes([]) short-circuits to [] and
-    # used to look like an authoritative empty pool, wiping same-day AI marks.
-    if not allowed_codes:
-        log_line(
-            "Step3 批量研报: 无输入候选，跳过 AI 标记以保留库内 is_ai_recommended",
-            logs_path,
-        )
-        return None
-    # Non-empty input can still skip the model: RAG vetoes every survivor, quality
-    # gates leave no payload, or STEP3_SKIP_LLM preview. Those status/preview
-    # texts still contain「处于起跳板 / 无」, so extraction yields [] — must not
-    # be treated as an authoritative empty pool on a same-day re-run.
-    if _step3_report_skipped_model_trial(report_text):
-        log_line(
-            "Step3 批量研报: 未执行三阵营模型审判，跳过 AI 标记以保留库内 is_ai_recommended",
-            logs_path,
-        )
+    skip_reason = _non_authoritative_springboard_reason(report_text, allowed_codes)
+    if skip_reason:
+        log_line(f"Step3 批量研报: {skip_reason}，跳过 AI 标记以保留库内 is_ai_recommended", logs_path)
         return None
     try:
         codes = extract_operation_pool_codes(report=report_text, allowed_codes=allowed_codes)
@@ -242,11 +226,38 @@ def parse_step3_springboards(
         return None
 
 
+def _non_authoritative_springboard_reason(report_text: str, allowed_codes: list[str]) -> str | None:
+    # observe_only / allow_ai_review=False → empty symbols; extract([]) looked authoritative.
+    if not allowed_codes:
+        return "无输入候选"
+    # RAG/quality/SKIP_LLM status texts still say 处于起跳板/无.
+    if _step3_report_skipped_model_trial(report_text):
+        return "未执行三阵营模型审判"
+    heads = _markdown_springboard_headings(report_text)
+    if not heads:
+        return "无 Markdown 起跳板标题"
+    # 结构修复失败后的系统兜底只有「无」，不能清掉晨间标记。
+    if all("系统兜底" in head for head in heads):
+        return "起跳板仅为系统兜底"
+    return None
+
+
 def _step3_report_skipped_model_trial(report_text: str) -> bool:
     text = str(report_text or "")
     return (
         "本轮未执行三阵营模型审判" in text or "STEP3_SKIP_LLM=1" in text or "Step3 模型输入预演（未调用大模型）" in text
     )
+
+
+def _markdown_springboard_headings(report_text: str) -> list[str]:
+    heads: list[str] = []
+    for raw in str(report_text or "").splitlines():
+        line = raw.strip()
+        if not line.startswith("#"):
+            continue
+        if "处于起跳板" in line or "on the springboard" in line.lower():
+            heads.append(line)
+    return heads
 
 
 def _call_step3_report(run_step3, symbols_info: list[dict], benchmark_context: dict, cfg: DailyJobConfig):
