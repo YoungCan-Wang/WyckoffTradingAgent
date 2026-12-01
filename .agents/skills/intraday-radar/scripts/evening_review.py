@@ -22,6 +22,7 @@ from intraday_radar import (  # noqa: E402
     ALERT_LOG_PATH,
     STATE_PATH,
     compute_quote_metrics,
+    is_a_share,
     is_etf,
     load_env_file,
     load_wyckoff_l2_map,
@@ -315,6 +316,84 @@ def _format_rolling_5d_lines(rolling_5d: list[dict[str, Any]]) -> list[str]:
     return lines
 
 
+def analyze_deep_v_rebounds(
+    quotes: dict[str, dict[str, Any]],
+    l2_map: dict[str, dict[str, Any]],
+    *,
+    min_rebound_pct: float = 7.0,
+    min_amt_yi: float = 3.0,
+) -> dict[str, Any]:
+    """Decode full-market >=7% intraday deep-V rebounds into genuine accumulation clusters vs traps."""
+    true_rev: list[dict[str, Any]] = []
+    traps: list[dict[str, Any]] = []
+    by_theme: dict[str, dict[str, Any]] = {}
+    for sym, q in quotes.items():
+        if not is_a_share(sym):
+            continue
+        m = compute_quote_metrics(q)
+        if not m or m["amt_yi"] < min_amt_yi or m["prev_close"] <= 0:
+            continue
+        meta = l2_map.get(sym[:6]) or {}
+        name = str(meta.get("name") or m["name"] or "")
+        low_p = float(q.get("low") or 0.0)
+        if "ST" in name or low_p <= 0:
+            continue
+        pre, last = m["prev_close"], m["last"]
+        open_p = float(q.get("open") or pre)
+        high_p = max(float(q.get("high") or last), last)
+        low_pct = (low_p / pre - 1.0) * 100.0
+        rebound_pct = (last - low_p) / pre * 100.0
+        if rebound_pct < min_rebound_pct or not (low_pct <= -0.5 or (open_p - low_p) / pre * 100.0 >= 1.5):
+            continue
+        sec = str(meta.get("sector") or "其他")
+        theme = _SUBSECTOR_TO_MAINLINE.get(sec, sec)
+        touched_ld = low_pct <= -(10.0 * board_limit_scale(sym) - 0.4)
+        clv = (last - low_p) / max(high_p - low_p, 1e-6)
+        item = {
+            "symbol": sym,
+            "code": sym[:6],
+            "name": name,
+            "sector": sec,
+            "theme": theme,
+            "low_pct": low_pct,
+            "pct": m["pct"],
+            "rebound_pct": rebound_pct,
+            "amt_yi": m["amt_yi"],
+            "touched_ld": touched_ld,
+        }
+        if not touched_ld and last >= m["vwap"] and clv >= 0.70:
+            true_rev.append(item)
+            b = by_theme.setdefault(theme, {"theme": theme, "count": 0, "amt_yi": 0.0})
+            b["count"] += 1
+            b["amt_yi"] += m["amt_yi"]
+        else:
+            traps.append(item)
+    true_rev.sort(key=lambda r: (r["rebound_pct"], r["amt_yi"]), reverse=True)
+    traps.sort(key=lambda r: (r["amt_yi"], r["rebound_pct"]), reverse=True)
+    clusters = sorted(by_theme.values(), key=lambda c: (c["count"], c["amt_yi"]), reverse=True)
+    return {"true_reversals": true_rev, "trap_rebounds": traps, "clusters": clusters}
+
+
+def _format_deep_v_lines(deep_v: dict[str, Any] | None) -> list[str]:
+    if not deep_v or (not deep_v.get("true_reversals") and not deep_v.get("trap_rebounds")):
+        return []
+    lines = ["- 🔎 **日内深V反包资金脚印（低点拉起>=7%·额>=3亿，解码暗流与次日避险）**："]
+    if deep_v.get("true_reversals"):
+        cl_txt = "、".join(f"[{c['theme']} {c['count']}只/{c['amt_yi']:.0f}亿]" for c in deep_v["clusters"][:3])
+        st_txt = "、".join(
+            f"`{r['code']}`{r['name']}[{r['sector']}](低{r['low_pct']:+.1f}%→收{r['pct']:+.1f}%/拉+{r['rebound_pct']:.1f}%·{r['amt_yi']:.1f}亿)"
+            for r in deep_v["true_reversals"][:4]
+        )
+        lines.append(f"  · 🟢 **真承接反包（守均线+高收盘保持率）**：抱团方向 {cl_txt} → {st_txt}")
+    if deep_v.get("trap_rebounds"):
+        tr_txt = "、".join(
+            f"`{r['code']}`{r['name']}({'触跌停翘板' if r['touched_ld'] else '冲高回落破均线'}·低{r['low_pct']:+.1f}%→收{r['pct']:+.1f}%)"
+            for r in deep_v["trap_rebounds"][:3]
+        )
+        lines.append(f"  · 🔴 **伪反抽避雷（862日实证次日负超额，禁追防补跌）**：{tr_txt}")
+    return lines
+
+
 def _build_step1_mainline_and_inst(
     quotes: dict[str, dict[str, Any]],
     lhb: dict[str, Any],
@@ -322,6 +401,7 @@ def _build_step1_mainline_and_inst(
     date_iso: str,
     rolling_5d: list[dict[str, Any]] | None = None,
     wind_vanes: list[dict[str, Any]] | None = None,
+    deep_v: dict[str, Any] | None = None,
 ) -> list[str]:
     lines = ["**1️⃣ 主线景气度 · 近5日量价脉络 · 风向标与机构验钞**"]
     idx_parts: list[str] = []
@@ -361,6 +441,7 @@ def _build_step1_mainline_and_inst(
             for r in lhb["inst_sell"][:4]
         )
         lines.append(f"- 🔴 **机构逢高暗出排雷黑名单（已从观察池剔除）**：{txt}")
+    lines.extend(_format_deep_v_lines(deep_v))
     return lines
 
 
@@ -582,11 +663,15 @@ def build_evening_review_card(
     capital: tuple[float, float | None] | None = None,
     rolling_5d: list[dict[str, Any]] | None = None,
     wind_vanes: list[dict[str, Any]] | None = None,
+    deep_v: dict[str, Any] | None = None,
 ) -> tuple[str, str]:
     """Assemble the pure 4-step mainline & institutional-flow evening battle card."""
     title = f"🧭【18:05 主线验钞与明日波段计划】{date_iso} 机构主线+容量低吸"
+    resolved_dv = analyze_deep_v_rebounds(quotes, l2_map) if deep_v is None else deep_v
     sections = [
-        *_build_step1_mainline_and_inst(quotes, lhb, state, date_iso, rolling_5d=rolling_5d, wind_vanes=wind_vanes),
+        *_build_step1_mainline_and_inst(
+            quotes, lhb, state, date_iso, rolling_5d=rolling_5d, wind_vanes=wind_vanes, deep_v=resolved_dv
+        ),
         "",
         *_build_step2_wave_audit(date_iso, alert_log_path),
         "",
@@ -629,6 +714,28 @@ def _collect_target_symbols(
     return list(dict.fromkeys(syms))
 
 
+def fetch_evening_market_quotes(
+    date_ymd: str,
+    holdings: dict[str, dict[str, Any]],
+    l2_map: dict[str, dict[str, Any]],
+    watch_symbols: list[str],
+) -> dict[str, dict[str, Any]]:
+    """Fetch full-universe closing OHLC quotes (TickFlow primary, Sina fallback for target subset)."""
+    quotes: dict[str, dict[str, Any]] = {}
+    tf_key = os.environ.get("TICKFLOW_API_KEY", "").strip()
+    if tf_key and date_ymd == cn_today().strftime("%Y%m%d"):
+        try:
+            from integrations.tickflow_client import TickFlowClient
+
+            quotes.update(TickFlowClient(api_key=tf_key).get_quotes(universes=["CN_Equity_A", "CN_ETF", "CN_Index"]))
+        except Exception:
+            pass
+    missing = [s for s in _collect_target_symbols(holdings, l2_map, watch_symbols) if s not in quotes]
+    if missing:
+        quotes.update(fetch_sina_ohlc_batch(missing))
+    return quotes
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="18:05 4-step mainline & institutional flow evening planner")
     parser.add_argument("--date", type=str, default="", help="Trade date YYYYMMDD")
@@ -645,7 +752,7 @@ def main() -> None:
     date_iso = f"{date_ymd[:4]}-{date_ymd[4:6]}-{date_ymd[6:8]}"
     holdings = parse_holdings_arg(args.holding)
     l2_map = load_wyckoff_l2_map(args.trace)
-    quotes = fetch_sina_ohlc_batch(_collect_target_symbols(holdings, l2_map, args.watch))
+    quotes = fetch_evening_market_quotes(date_ymd, holdings, l2_map, args.watch)
     lhb = fetch_dragon_tiger_summary(date_ymd)
     rolling_5d = fetch_rolling_5d_tape(date_ymd)
     wind_vanes = fetch_sector_wind_vanes(date_ymd)

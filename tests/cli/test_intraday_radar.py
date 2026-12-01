@@ -4741,3 +4741,98 @@ def test_is_risk_blocked_unified_and_formats_60d_overhead_reason() -> None:
     assert tc.format_risk_block_reason({"risk_signal": "upthrust_warning"}) == "高位派发/上冲回落预警"
     assert tc.format_risk_block_reason({"stage": "风控拦截", "risk_signal": "stop_loss"}) == "结构破位风控拦截"
     assert tc.format_risk_block_reason(parsed["002028"]) == ""
+
+
+def test_evening_review_deep_v_rebound_clusters_and_trap_split(tmp_path) -> None:
+    spec = importlib.util.spec_from_file_location("evening_review", SCRIPT_PATH.parent / "evening_review.py")
+    assert spec and spec.loader
+    er = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(er)
+
+    l2_map = {
+        "600547": {"name": "山东黄金", "sector": "黄金"},
+        "002460": {"name": "赣锋锂业", "sector": "小金属"},
+        "600900": {"name": "长江电力", "sector": "水力发电"},
+        "002001": {"name": "翘板陷阱", "sector": "化工原料"},
+        "600111": {"name": "早盘直拉", "sector": "小金属"},
+    }
+    quotes = {
+        # True deep-V #1 in 大周期/有色化工: dipped -3.5%, closed +4.5% (+8.0% rebound), above VWAP, CLV=0.94
+        "600547.SH": {
+            "symbol": "600547.SH",
+            "prev_close": 20.0,
+            "open": 19.8,
+            "low": 19.3,
+            "high": 21.0,
+            "last_price": 20.9,
+            "volume": 2.5e7,
+            "amount": 5.1e8,
+        },
+        # True deep-V #2 in 大周期/有色化工: dipped -4.0%, closed +3.5% (+7.5% rebound), above VWAP, CLV=0.94
+        "002460.SZ": {
+            "symbol": "002460.SZ",
+            "prev_close": 30.0,
+            "open": 29.5,
+            "low": 28.8,
+            "high": 31.2,
+            "last_price": 31.05,
+            "volume": 2.0e7,
+            "amount": 6.1e8,
+        },
+        # True deep-V #3 in 新能源/电力电网: dipped -3.0%, closed +4.2% (+7.2% rebound)
+        "600900.SH": {
+            "symbol": "600900.SH",
+            "prev_close": 25.0,
+            "open": 24.8,
+            "low": 24.25,
+            "high": 26.15,
+            "last_price": 26.05,
+            "volume": 1.8e7,
+            "amount": 4.6e8,
+        },
+        # Trap rebound: touched 10cm limit-down (-9.9%), bounced to -2.0% (+7.9% rebound) -> must be trap, not true
+        "002001.SZ": {
+            "symbol": "002001.SZ",
+            "prev_close": 10.0,
+            "open": 9.3,
+            "low": 9.01,
+            "high": 9.9,
+            "last_price": 9.8,
+            "volume": 4.5e7,
+            "amount": 4.3e8,
+        },
+        # Unilateral open-at-low +1.0% -> +10.0% without dip -> excluded from deep-V washout scan
+        "600111.SH": {
+            "symbol": "600111.SH",
+            "prev_close": 15.0,
+            "open": 15.15,
+            "low": 15.15,
+            "high": 16.5,
+            "last_price": 16.5,
+            "volume": 3.0e7,
+            "amount": 4.8e8,
+        },
+    }
+    dv = er.analyze_deep_v_rebounds(quotes, l2_map)
+    assert [r["code"] for r in dv["true_reversals"]] == ["600547", "002460", "600900"]
+    assert [r["code"] for r in dv["trap_rebounds"]] == ["002001"]
+    assert dv["clusters"][0]["theme"] == "大周期/有色化工" and dv["clusters"][0]["count"] == 2
+
+    title, body = er.build_evening_review_card(
+        "2026-12-01",
+        quotes,
+        {},
+        l2_map,
+        [],
+        {"inst_buy": [], "inst_sell": [], "sell_blacklist": set()},
+        {"date": "2026-12-01", "red": 1800},
+        alert_log_path=tmp_path / "missing.jsonl",
+    )
+    from utils.feishu_report_card import report_card_template
+
+    assert "日内深V反包资金脚印" in body
+    assert "[大周期/有色化工 2只/" in body and "山东黄金" in body
+    assert "伪反抽避雷" in body and "翘板陷阱" in body and "触跌停翘板" in body
+    assert "600111" not in body
+    assert "禁止" not in body and "连板" not in body and "股吧" not in body
+    assert report_card_template(title, body) != "red"
