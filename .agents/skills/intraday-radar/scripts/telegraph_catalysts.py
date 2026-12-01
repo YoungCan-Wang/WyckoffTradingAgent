@@ -58,15 +58,29 @@ DIVIDEND_GIANTS_BASKET: tuple[tuple[str, str], ...] = (
 )
 
 
-def _is_meta_risk_blocked(meta: dict[str, Any] | None) -> bool:
+def is_risk_blocked(meta: dict[str, Any] | None) -> bool:
+    """Block symbols flagged by Layer 5 exit signals or upstream cascade risk stage."""
     if not meta:
         return False
     return str(meta.get("stage") or "") == "风控拦截" or bool(str(meta.get("risk_signal") or "").strip())
 
 
+def format_risk_block_reason(meta: dict[str, Any] | None) -> str:
+    """Render an unambiguous human-readable reason for a risk-blocked symbol."""
+    if not is_risk_blocked(meta):
+        return ""
+    sig = str((meta or {}).get("risk_signal") or "").strip()
+    if sig in ("distribution_warning", "upthrust_warning"):
+        return "高位派发/上冲回落预警"
+    reason = str((meta or {}).get("risk_reason") or (meta or {}).get("reason") or "")
+    if "已脱离底部" in reason or "主升趋势破位" in reason:
+        return "距60日套牢前高仍深>10%（历史实证负超额拦截）"
+    return "结构破位风控拦截"
+
+
 def wyckoff_chip_base_tier(meta: dict[str, Any] | None) -> int:
     """Canonical anti-A-kill chip-base gate: 2=L2+L3/multi-day/pre_breakout, 1=L2 base, 0=reject."""
-    if not meta or _is_meta_risk_blocked(meta) or bool(meta.get("t1_isolated_spike")):
+    if not meta or is_risk_blocked(meta) or bool(meta.get("t1_isolated_spike")):
         return 0
     if float(meta.get("rps") or 0.0) > 88.0:
         return 0
@@ -550,7 +564,7 @@ def _rank_wyckoff_picks(
     is_afternoon_window = bool(now_hm and now_hm >= "11:00")
     max_pct = 3.8 if is_afternoon_window else 5.2
     for code6, meta in l2_map.items():
-        if meta.get("sector") not in target_sectors or _is_meta_risk_blocked(meta):
+        if meta.get("sector") not in target_sectors or is_risk_blocked(meta):
             continue
         is_l2 = bool(meta.get("l2_eligible"))
         is_cand = bool(meta.get("is_candidate"))
@@ -1039,7 +1053,7 @@ def _pick_mainline_core_followers(
     cands: list[tuple[tuple[int, int, float, float], dict[str, Any]]] = []
     for r in items:
         meta = (l2_map or {}).get(r["code"]) or {}
-        if _is_meta_risk_blocked(meta):
+        if is_risk_blocked(meta):
             continue
         rps = float(meta.get("rps") or 0.0)
         chans_s = "+".join(str(x) for x in (meta.get("channels") or []))
@@ -1698,7 +1712,7 @@ def _pick_strike_equities(
         if not _is_equity_symbol(sym, allow_bj=True):
             continue
         meta = (l2_map or {}).get(sym[:6]) or {}
-        if not meta or _is_meta_risk_blocked(meta):
+        if not meta or is_risk_blocked(meta):
             continue
         is_3d = meta.get("funnel_tag") == "🏆3日候选连入"
         is_cand = bool(meta.get("stage") == "候选池已捕获" and wyckoff_chip_base_tier(meta) >= 1)
@@ -1992,7 +2006,7 @@ def rank_intraday_rs_leaders(
         if not _is_equity_symbol(sym, allow_bj=True):
             continue
         meta = (l2_map or {}).get(sym[:6]) or {}
-        if _is_meta_risk_blocked(meta):
+        if is_risk_blocked(meta):
             continue
         name = str(meta.get("name") or (q.get("ext") or {}).get("name") or q.get("name") or "")
         last = float(q.get("last_price") or q.get("price") or 0.0)
@@ -2047,7 +2061,7 @@ def rank_intraday_rs_leaders(
             and meta.get("l3_eligible")
             and ("地量" in chans_s or "吸筹" in chans_s)
             and 24.0 <= rps <= 80.0
-            and (int(meta.get("streak_days") or 0) >= 2 or meta.get("stage") != "风控拦截")
+            and (int(meta.get("streak_days") or 0) >= 2 or not is_risk_blocked(meta))
         )
         tag, bonus = (
             ("🏆主升/前夜", 32.0 if sec in hot_secs else 30.0)
@@ -2252,7 +2266,7 @@ def scan_intraday_trajectory_flows(
             if is_panic_open and not (-0.8 <= r["open_pct"] <= 1.5):
                 continue
             meta = (l2_map or {}).get(r["code"]) or {}
-            if _is_meta_risk_blocked(meta):
+            if is_risk_blocked(meta):
                 continue
             rps = float(meta.get("rps") or 0.0)
             is_backed = bool(
@@ -2330,7 +2344,7 @@ def summarize_zero_bias_l2_leaders(
         if not _is_equity_symbol(sym, allow_bj=True):
             continue
         meta = l2_map.get(sym[:6]) or {}
-        if _is_meta_risk_blocked(meta):
+        if is_risk_blocked(meta):
             continue
         sec = str(meta.get("sector") or "")
         rps = float(meta.get("rps") or 0.0)

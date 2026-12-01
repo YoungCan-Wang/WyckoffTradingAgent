@@ -4688,3 +4688,56 @@ def test_ws_daemon_latest_trace_signature_detects_new_trace(tmp_path) -> None:
     sig2 = ws_mod._latest_trace_signature(trace_dir=tmp_path)
     assert sig2[0] == "review_trace_20261130.json.gz"
     assert sig2 != sig1
+
+
+def test_is_risk_blocked_unified_and_formats_60d_overhead_reason() -> None:
+    radar = _load_radar_module()
+    spec = importlib.util.spec_from_file_location("telegraph_catalysts", SCRIPT_PATH.parent / "telegraph_catalysts.py")
+    assert spec and spec.loader
+    tc = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(tc)
+
+    assert radar.is_risk_blocked({"stage": "风控拦截"}) is True
+    assert tc.is_risk_blocked({"risk_signal": "stop_loss"}) is True
+    assert tc.is_risk_blocked({"stage": "买点未确认", "risk_signal": ""}) is False
+
+    parsed = radar._parse_trace_symbols(
+        {
+            "symbols": {
+                "300579": {
+                    "name": "数字认证",
+                    "sector": "软件服务",
+                    "rps_fast": 80.7,
+                    "l2_eligible": True,
+                    "l3_eligible": True,
+                    "stage": "风控拦截",
+                    "risk_signal": "stop_loss",
+                    "reason": "触发结构止损 | 参考价=25.95 | 已脱离底部，触发利润保护(动态跟踪止损)(深度破位)",
+                },
+                "002028": {
+                    "name": "干净标的",
+                    "sector": "电气设备",
+                    "rps_fast": 50.0,
+                    "l2_eligible": True,
+                    "l3_eligible": True,
+                    "stage": "买点未确认",
+                    "risk_signal": "",
+                    "reason": "等待确认",
+                },
+            }
+        },
+        springboards=set(),
+    )
+    assert radar.is_risk_blocked(parsed["300579"]) is True
+    assert "已脱离底部" in parsed["300579"]["risk_reason"]
+    assert tc.format_risk_block_reason(parsed["300579"]) == "距60日套牢前高仍深>10%（历史实证负超额拦截）"
+    assert (
+        tc.format_risk_block_reason(
+            {"stage": "风控拦截", "risk_signal": "stop_loss", "reason": "主升趋势破位(跌破MA50或高位回撤)"}
+        )
+        == "距60日套牢前高仍深>10%（历史实证负超额拦截）"
+    )
+    assert tc.format_risk_block_reason({"risk_signal": "distribution_warning"}) == "高位派发/上冲回落预警"
+    assert tc.format_risk_block_reason({"risk_signal": "upthrust_warning"}) == "高位派发/上冲回落预警"
+    assert tc.format_risk_block_reason({"stage": "风控拦截", "risk_signal": "stop_loss"}) == "结构破位风控拦截"
+    assert tc.format_risk_block_reason(parsed["002028"]) == ""

@@ -24,6 +24,8 @@ for _p in (str(REPO_ROOT), str(SCRIPT_DIR)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
+from telegraph_catalysts import is_risk_blocked  # noqa: E402
+
 from core.candidate_metadata import code6 as _code6  # noqa: E402
 from utils.feishu_report_card import build_report_card_elements, report_card_template  # noqa: E402
 from utils.trading_clock import CN_TZ, cn_today, is_a_share_trading_day  # noqa: E402
@@ -239,12 +241,6 @@ def _auto_fetch_latest_trace(target_dir: Path) -> bool:
     return False
 
 
-def is_risk_blocked(meta: dict[str, Any] | None) -> bool:
-    if not meta:
-        return False
-    return str(meta.get("stage") or "") == "风控拦截" or bool(str(meta.get("risk_signal") or "").strip())
-
-
 def _parse_trace_symbols(data: dict[str, Any], springboards: set[str]) -> dict[str, dict[str, Any]]:
     out: dict[str, dict[str, Any]] = {}
     raw_syms = data.get("symbols", {})
@@ -283,6 +279,7 @@ def _parse_trace_symbols(data: dict[str, Any], springboards: set[str]) -> dict[s
             "is_candidate": stage == "候选池已捕获",
             "stage": stage,
             "risk_signal": str(s.get("risk_signal") or ""),
+            "risk_reason": str(s.get("reason") or ""),
             "l3_score": float(s.get("layer3_quality_score") or 0.0),
             "shadow_score": float(s.get("shadow_score") or 0.0),
             "shadow_lane": str(s.get("shadow_lane") or ""),
