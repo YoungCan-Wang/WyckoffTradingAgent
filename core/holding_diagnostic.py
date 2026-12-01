@@ -32,6 +32,7 @@ from core.intraday_shakeout import (
 )
 from core.limit_move import classify_limit_move, describe_limit_move
 from core.price_targets import PriceTargets, calc_atr, compute_price_targets
+from core.volume_profile import VolumeProfileSummary, summarize_volume_profile
 from core.wyckoff_engine import (
     FunnelConfig,
     _detect_evr,
@@ -139,6 +140,9 @@ class HoldingDiagnostic:
     limit_move_desc: str = ""
     intraday_path: str = ""  # washout / distribution / strong / neutral / insufficient_data / ""(未核查)
     intraday_path_desc: str = ""
+
+    # 筹码支撑压力带与高低点双锚定 VWAP（读盘参考，不改变健康度与退出闸门）
+    volume_profile: VolumeProfileSummary | None = None
 
     # 综合评级
     health: str = "🟢健康"
@@ -590,6 +594,7 @@ def diagnose_one_stock(
     candidate_entry = _candidate_lane_entry(code, series, wyckoff)
     risk = _risk_snapshot(series, cost, cfg)
     targets = compute_price_targets(series.close, series.high, series.low)
+    vp = summarize_volume_profile(series.df)
     extreme = _extreme_day_snapshot(code, name, series, intraday_df)
     health, reasons = _health_rating(
         ma,
@@ -600,7 +605,7 @@ def diagnose_one_stock(
         atr_stop_active=bool(getattr(cfg, "exit_use_atr_stop", False)),
     )
     return _build_diagnostic(
-        code, name, cost, series, ma, wyckoff, candidate_entry, risk, targets, extreme, health, reasons
+        code, name, cost, series, ma, wyckoff, candidate_entry, risk, targets, extreme, health, reasons, vp
     )
 
 
@@ -617,6 +622,7 @@ def _build_diagnostic(
     extreme: tuple[float, str, IntradayPathResult | None],
     health: str,
     reasons: list[str],
+    volume_profile: VolumeProfileSummary | None = None,
 ) -> HoldingDiagnostic:
     day_change_pct, limit_desc, path_result = extreme
     return HoldingDiagnostic(
@@ -660,6 +666,7 @@ def _build_diagnostic(
         limit_move_desc=limit_desc,
         intraday_path=path_result.path_type if path_result else "",
         intraday_path_desc=describe_intraday_path(path_result) if path_result else "",
+        volume_profile=volume_profile,
         health=health,
         health_reasons=reasons,
     )
@@ -733,6 +740,20 @@ def _format_stop_and_targets(d: HoldingDiagnostic) -> list[str]:
     return lines
 
 
+def _format_volume_profile(vp: VolumeProfileSummary | None) -> list[str]:
+    if vp is None:
+        return []
+    zone_label = {"hvn": "HVN筹码密集区", "lvn": "LVN低量真空区"}.get(vp.density_zone, "常态换手区")
+    hi_tag = f"@{vp.avwap_high_date}" if vp.avwap_high_date else ""
+    lo_tag = f"@{vp.avwap_low_date}" if vp.avwap_low_date else ""
+    return [
+        f"  筹码带({vp.window}日): 价值区 {vp.val:.2f}~{vp.vah:.2f} (位置{vp.va_pos:.0f}%) | "
+        f"POC {vp.poc:.2f} ({vp.poc_dist_pct:+.1f}%) | 上方套牢 {vp.overhead_supply_pct:.1f}% | {zone_label}",
+        f"  锚定VWAP: 阶段高点{hi_tag} {vp.avwap_high:.2f} ({vp.avwap_high_dist_pct:+.1f}%) | "
+        f"阶段低点{lo_tag} {vp.avwap_low:.2f} ({vp.avwap_low_dist_pct:+.1f}%)",
+    ]
+
+
 def format_diagnostic_text(d: HoldingDiagnostic) -> str:
     """将诊断结果格式化为结构化文本，可注入 LLM prompt 或终端显示。"""
     lines = [
@@ -765,8 +786,9 @@ def format_diagnostic_text(d: HoldingDiagnostic) -> str:
             exit_parts.append(d.exit_reason)
         lines.append("  " + " | ".join(exit_parts))
 
-    # 止损 / 止盈 / 技术位目标
+    # 止损 / 止盈 / 技术位目标 / 筹码支撑压力带
     lines.extend(_format_stop_and_targets(d))
+    lines.extend(_format_volume_profile(getattr(d, "volume_profile", None)))
 
     # 量能
     lines.append(

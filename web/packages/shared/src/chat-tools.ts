@@ -32,6 +32,7 @@ import {
   type PatternReviewRow,
 } from './pattern-review'
 import { ANALYSIS_CONTEXT_PACK_SCHEMA, buildStockAnalysisContextPack } from './analysis-context'
+import { formatVolumeProfileLines, summarizeVolumeProfile } from './volume-profile'
 import {
   fetchEastMoneyStockNews,
   selectStockNewsHeadlines,
@@ -179,6 +180,9 @@ export function buildKlineDigest(data: KlineRow[]): string {
     `近5日均量 ${vol(5).toFixed(0)}，近20日均量 ${vol(20).toFixed(0)}`,
     `量比(5/20) ${(vol(5) / (vol(20) || 1)).toFixed(2)}`,
   )
+
+  const vp = summarizeVolumeProfile(data)
+  if (vp) lines.push(...formatVolumeProfileLines(vp))
 
   const recent5 = slice(5)
   lines.push('近5日走势: ' + recent5.map(d => {
@@ -1536,7 +1540,7 @@ export async function execAnalyzeStock(
 1. 当前威科夫阶段（积累/上涨/派发/下跌），Phase A-E 定位
 2. 量价关系分析（供需力量对比，近期量比变化）
 3. 均线形态（多头/空头排列，金叉/死叉）
-4. 关键支撑与阻力位
+4. 关键支撑与阻力带（优先结合筹码70%价值区VAL~VAH、POC、LVN真空区与高低点锚定VWAP定成价格带，避免只连单一极值点）
 5. 价值面校准（盈利质量、成长、杠杆、现金流如何影响置信度）
 6. 主力行为判断（是否有吸筹/出货迹象）
 7. 操作建议与风险提示（含建议止损位）

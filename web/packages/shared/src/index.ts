@@ -189,6 +189,18 @@ export {
 } from './analysis-context'
 export type { AnalysisContextPack, ContextEvidence } from './analysis-context'
 export {
+  VOLUME_PROFILE_SUMMARY_SCHEMA,
+  computeVolumeProfileOverlay,
+  formatVolumeProfileLines,
+  summarizeVolumeProfile,
+} from './volume-profile'
+export type {
+  AnchoredVwapPoint,
+  VolumeProfileBin,
+  VolumeProfileOverlay,
+  VolumeProfileSummary,
+} from './volume-profile'
+export {
   buildLlmUsageMetrics,
   cacheHitRatePct,
   formatLlmUsageLine,

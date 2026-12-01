@@ -175,6 +175,7 @@ def _diagnostic_payload(d, text: str, latest_date: str, metadata: dict) -> dict:
         "ret_20d_pct": _round_number(d.ret_20d_pct, 1),
         "from_year_high_pct": _round_number(d.from_year_high_pct, 1),
         "from_year_low_pct": _round_number(d.from_year_low_pct, 1),
+        "volume_profile": vp.to_dict() if (vp := getattr(d, "volume_profile", None)) is not None else None,
         "health_reasons": d.health_reasons,
         "diagnosis_brief": brief,
         "next_action": brief.get("next_step"),

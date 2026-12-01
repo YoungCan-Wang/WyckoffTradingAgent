@@ -148,10 +148,25 @@ function pinFromAnalyze(data: AnalyzeStockResult, code: string, name: string): P
 }
 
 function AnalyzeLevelBadges({ data }: { data: AnalyzeStockResult }) {
+  const vp = data.context_pack?.technical.volumeProfile
+  const zoneLabel = vp ? (vp.densityZone === 'hvn' ? '密集区' : vp.densityZone === 'lvn' ? '真空区' : '常态区') : ''
   return (
     <div className="flex flex-wrap gap-2 text-[11px]">
       {data.support && <span className="rounded-full bg-down/10 px-2 py-0.5 text-down">支撑 {data.support}</span>}
       {data.resistance && <span className="rounded-full bg-up/10 px-2 py-0.5 text-up">压力 {data.resistance}</span>}
+      {vp && (
+        <>
+          <span className="rounded-full bg-sky-50 px-2 py-0.5 text-sky-700 dark:bg-sky-500/10 dark:text-sky-200">
+            价值区 {vp.val.toFixed(2)}~{vp.vah.toFixed(2)} · POC {vp.poc.toFixed(2)}
+          </span>
+          <span className="rounded-full bg-violet-50 px-2 py-0.5 text-violet-700 dark:bg-violet-500/10 dark:text-violet-200">
+            套牢盘 {vp.overheadSupplyPct.toFixed(0)}% · {zoneLabel}
+          </span>
+          <span className="rounded-full bg-teal-50 px-2 py-0.5 text-teal-700 dark:bg-teal-500/10 dark:text-teal-200">
+            高/低VWAP {vp.avwapHigh.toFixed(2)} / {vp.avwapLow.toFixed(2)}
+          </span>
+        </>
+      )}
       {data.risk && <span className="rounded-full bg-amber-50 px-2 py-0.5 text-amber-700 dark:bg-amber-500/10 dark:text-amber-200">风险 {data.risk}</span>}
     </div>
   )
