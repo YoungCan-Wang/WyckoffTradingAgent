@@ -2,7 +2,17 @@ import { useState, useEffect, useMemo, useRef } from 'react'
 import { watchChartResize } from '@/lib/chart-resize'
 import { formatSignedPercent } from '@/lib/format'
 import { avg, rsi as calcRSI, macd as calcMACD, bollinger as calcBollinger } from '@/lib/math'
-import { deriveForecastSeries, deriveWyckoffZones, formatChartPlanNotes, type KlineRow, type WyckoffChartPlan } from '@wyckoff/shared'
+import {
+  computeVolumeProfileOverlay,
+  deriveForecastSeries,
+  deriveWyckoffZones,
+  formatChartPlanNotes,
+  type KlineRow,
+  type VolumeProfileOverlay,
+  type VolumeProfileSummary,
+  type WyckoffChartPlan,
+} from '@wyckoff/shared'
+import { VolumeProfilePrimitive } from '@/components/volume-profile-primitive'
 import { WyckoffZonePrimitive } from '@/components/wyckoff-zone-primitive'
 import {
   createChart,
@@ -57,6 +67,15 @@ interface StructureSnapshot {
   volumeRatio: number
   phase: string
   tone: 'strong' | 'watch' | 'weak'
+  vpSummary: VolumeProfileSummary | null
+}
+
+interface IndicatorState {
+  vpvr: boolean
+  avwap: boolean
+  boll: boolean
+  rsi: boolean
+  macd: boolean
 }
 
 interface ChartRefs {
@@ -76,14 +95,18 @@ export function KlineChart({ data, height = 400, wyckoffMarkers, newsMarkers, tr
   const containerRef = useRef<HTMLDivElement>(null)
   const chartRefs = useRef<ChartRefs | null>(null)
   const themeRef = useRef(readChartTheme())
-  const structure = useMemo(() => buildStructureSnapshot(data, tradingRange, stage), [data, tradingRange, stage])
-  const [indicators, setIndicators] = useState({ boll: false, rsi: false, macd: false })
+  const vpOverlay = useMemo(() => computeVolumeProfileOverlay(data), [data])
+  const defaultLevels = useMemo(() => tradingRange ?? buildPriceLevels(data, vpOverlay), [data, tradingRange, vpOverlay])
+  const structure = useMemo(() => buildStructureSnapshot(data, defaultLevels, stage, vpOverlay?.summary ?? null), [data, defaultLevels, stage, vpOverlay])
+  const [indicators, setIndicators] = useState<IndicatorState>({ vpvr: showIndicators, avwap: showIndicators, boll: false, rsi: false, macd: false })
   const planMarkers = useMemo(() => (chartPlan ? toPlanMarkers(chartPlan) : undefined), [chartPlan])
   const planNotes = useMemo(() => (chartPlan ? formatChartPlanNotes(chartPlan) : []), [chartPlan])
 
   useChartInit(containerRef, chartRefs, themeRef, height)
-  useChartData(chartRefs, themeRef, data, planMarkers ?? wyckoffMarkers, newsMarkers, tradingRange)
+  useChartData(chartRefs, themeRef, data, planMarkers ?? wyckoffMarkers, newsMarkers, defaultLevels)
   useChartSelection(chartRefs, onBarClick)
+  useVolumeProfileOverlay(chartRefs, vpOverlay, indicators.vpvr)
+  useAnchoredVwapOverlay(chartRefs, vpOverlay, indicators.avwap)
   useBollingerOverlay(chartRefs, data, indicators.boll)
   useChartPlanOverlay(chartRefs, data, chartPlan)
 
@@ -98,10 +121,10 @@ export function KlineChart({ data, height = 400, wyckoffMarkers, newsMarkers, tr
         className={`w-full overflow-hidden rounded-lg border border-border bg-background ${onBarClick ? 'cursor-crosshair' : ''}`}
         style={{ height }}
       />
-      {showIndicators && <IndicatorBar indicators={indicators} setIndicators={setIndicators} />}
+      {showIndicators && <IndicatorBar indicators={indicators} setIndicators={setIndicators} hasProfile={!!vpOverlay} />}
       {indicators.rsi && <RSISubChart closes={closes} dates={dates} />}
       {indicators.macd && <MACDSubChart closes={closes} dates={dates} />}
-      <ChartLegend boll={indicators.boll} wyckoffMarkers={!!wyckoffMarkers || !!planMarkers} newsMarkers={!!newsMarkers?.length} chartPlan={!!chartPlan} />
+      <ChartLegend boll={indicators.boll} vpvr={indicators.vpvr && !!vpOverlay} avwap={indicators.avwap && !!vpOverlay} wyckoffMarkers={!!wyckoffMarkers || !!planMarkers} newsMarkers={!!newsMarkers?.length} chartPlan={!!chartPlan} />
       {planNotes.length > 0 && <ChartPlanNotes notes={planNotes} />}
     </div>
   )
@@ -175,7 +198,7 @@ function useChartData(
   data: KlineRow[],
   wyckoffMarkers: WyckoffMarkerInput[] | undefined,
   newsMarkers: NewsMarkerInput[] | undefined,
-  tradingRange: { support: number; resistance: number } | undefined,
+  tradingRange: { support: number; resistance: number },
 ) {
   useEffect(() => {
     const refs = chartRefs.current
@@ -196,9 +219,52 @@ function useChartData(
     if (refs.markers) refs.markers.setMarkers(markers)
     else refs.markers = createSeriesMarkers(refs.candle, markers)
     refs.candle.priceLines().forEach((line) => refs.candle.removePriceLine(line))
-    addPriceLines(refs.candle, tradingRange ?? buildPriceLevels(data), theme)
+    addPriceLines(refs.candle, tradingRange, theme)
     refs.chart.timeScale().fitContent()
   }, [chartRefs, themeRef, data, wyckoffMarkers, newsMarkers, tradingRange])
+}
+
+function useVolumeProfileOverlay(
+  chartRefs: React.MutableRefObject<ChartRefs | null>,
+  overlay: VolumeProfileOverlay | null,
+  active: boolean,
+) {
+  useEffect(() => {
+    const refs = chartRefs.current
+    if (!refs || !overlay || !active) return
+    const primitive = new VolumeProfilePrimitive(overlay)
+    refs.candle.attachPrimitive(primitive)
+    return () => { refs.candle.detachPrimitive(primitive) }
+  }, [chartRefs, overlay, active])
+}
+
+function useAnchoredVwapOverlay(
+  chartRefs: React.MutableRefObject<ChartRefs | null>,
+  overlay: VolumeProfileOverlay | null,
+  active: boolean,
+) {
+  useEffect(() => {
+    const refs = chartRefs.current
+    if (!refs || !overlay || !active) return
+    const added: ISeriesApi<'Line'>[] = []
+    if (overlay.avwapHighSeries.length > 1) {
+      const hiLine = refs.chart.addSeries(LineSeries, {
+        color: '#e11d48', lineWidth: 2, lineStyle: LineStyle.Solid,
+        priceLineVisible: false, lastValueVisible: true, title: '高点VWAP',
+      })
+      hiLine.setData(overlay.avwapHighSeries.map((p) => ({ time: p.date as Time, value: p.value })))
+      added.push(hiLine)
+    }
+    if (overlay.avwapLowSeries.length > 1) {
+      const loLine = refs.chart.addSeries(LineSeries, {
+        color: '#0d9488', lineWidth: 2, lineStyle: LineStyle.Solid,
+        priceLineVisible: false, lastValueVisible: true, title: '低点VWAP',
+      })
+      loLine.setData(overlay.avwapLowSeries.map((p) => ({ time: p.date as Time, value: p.value })))
+      added.push(loLine)
+    }
+    return () => { added.forEach((s) => refs.chart.removeSeries(s)) }
+  }, [chartRefs, overlay, active])
 }
 
 function useBollingerOverlay(chartRefs: React.MutableRefObject<ChartRefs | null>, data: KlineRow[], active: boolean) {
@@ -298,19 +364,28 @@ function planMarkerType(term: string): WyckoffMarkerInput['type'] {
 }
 
 function StructureMetrics({ structure }: { structure: StructureSnapshot }) {
+  const vp = structure.vpSummary
+  const zoneTag = vp ? (vp.densityZone === 'hvn' ? '密集区' : vp.densityZone === 'lvn' ? '真空区' : '常态区') : ''
   return (
-    <div className="grid gap-2 text-xs sm:grid-cols-2 lg:grid-cols-4">
+    <div className={`grid gap-2 text-xs sm:grid-cols-2 ${vp ? 'lg:grid-cols-5' : 'lg:grid-cols-4'}`}>
       <Metric label="最新收盘" value={`${formatPrice(structure.latestClose)} (${formatSignedPercent(structure.changePct)})`} tone={structure.tone} />
       <Metric label="结构状态" value={structure.phase} tone={structure.tone} />
-      <Metric label="支撑 / 压力" value={`${formatPrice(structure.support)} / ${formatPrice(structure.resistance)}`} />
+      <Metric label={vp ? '70%价值区 (支撑/压力)' : '支撑 / 压力'} value={`${formatPrice(structure.support)} / ${formatPrice(structure.resistance)}`} />
+      {vp && <Metric label="POC / 套牢盘" value={`${formatPrice(vp.poc)} · 套牢${vp.overheadSupplyPct.toFixed(0)}% · ${zoneTag}`} />}
       <Metric label="量能 / 均线" value={`${structure.volumeRatio.toFixed(1)}x · MA20 ${formatPrice(structure.ma20)} · MA50 ${formatPrice(structure.ma50)}`} />
     </div>
   )
 }
 
-function IndicatorBar({ indicators, setIndicators }: { indicators: { boll: boolean; rsi: boolean; macd: boolean }; setIndicators: React.Dispatch<React.SetStateAction<{ boll: boolean; rsi: boolean; macd: boolean }>> }) {
+function IndicatorBar({ indicators, setIndicators, hasProfile }: { indicators: IndicatorState; setIndicators: React.Dispatch<React.SetStateAction<IndicatorState>>; hasProfile: boolean }) {
   return (
     <div className="flex flex-wrap gap-2 text-[11px]">
+      {hasProfile && (
+        <>
+          <IndicatorToggle label="筹码带 VPVR" active={indicators.vpvr} onToggle={() => setIndicators((p) => ({ ...p, vpvr: !p.vpvr }))} />
+          <IndicatorToggle label="锚定 VWAP" active={indicators.avwap} onToggle={() => setIndicators((p) => ({ ...p, avwap: !p.avwap }))} />
+        </>
+      )}
       <IndicatorToggle label="BOLL" active={indicators.boll} onToggle={() => setIndicators((p) => ({ ...p, boll: !p.boll }))} />
       <IndicatorToggle label="RSI" active={indicators.rsi} onToggle={() => setIndicators((p) => ({ ...p, rsi: !p.rsi }))} />
       <IndicatorToggle label="MACD" active={indicators.macd} onToggle={() => setIndicators((p) => ({ ...p, macd: !p.macd }))} />
@@ -318,13 +393,25 @@ function IndicatorBar({ indicators, setIndicators }: { indicators: { boll: boole
   )
 }
 
-function ChartLegend({ boll, wyckoffMarkers, newsMarkers, chartPlan = false }: { boll: boolean; wyckoffMarkers: boolean; newsMarkers: boolean; chartPlan?: boolean }) {
+function ChartLegend({ boll, vpvr, avwap, wyckoffMarkers, newsMarkers, chartPlan = false }: { boll: boolean; vpvr: boolean; avwap: boolean; wyckoffMarkers: boolean; newsMarkers: boolean; chartPlan?: boolean }) {
   return (
     <div className="flex flex-wrap gap-3 text-[11px] text-muted-foreground">
       <Legend color="#f59e0b" label="MA5" />
       <Legend color="#2563eb" label="MA20" />
       <Legend color="#7c3aed" label="MA50" />
       <Legend color="#dc2626" label="MA200" />
+      {vpvr && (
+        <>
+          <Legend color="#0ea5e9" label="70%筹码价值区" />
+          <Legend color="#f59e0b" label="POC控制线" />
+        </>
+      )}
+      {avwap && (
+        <>
+          <Legend color="#e11d48" label="高点锚定VWAP" />
+          <Legend color="#0d9488" label="低点锚定VWAP" />
+        </>
+      )}
       {chartPlan && (
         <>
           <Legend color="#f97316" label="30日推演" />
@@ -554,40 +641,43 @@ function buildMarkers(data: KlineRow[]): SeriesMarker<Time>[] {
 
 function buildStructureSnapshot(
   data: KlineRow[],
-  trOverride?: { support: number; resistance: number },
+  levels: { support: number; resistance: number },
   stageOverride?: string,
+  vpSummary: VolumeProfileSummary | null = null,
 ): StructureSnapshot | null {
   if (data.length === 0) return null
   const latest = data[data.length - 1]!
   const previous = data[data.length - 2]
   const ma20 = data.length >= 20 ? avg(data.slice(-20).map((d) => d.close)) : latest.close
   const ma50 = data.length >= 50 ? avg(data.slice(-50).map((d) => d.close)) : ma20
-  const levels = trOverride ?? buildPriceLevels(data)
   const volumeBase = data.length >= 21 ? avg(data.slice(-21, -1).map((d) => d.volume)) : avg(data.map((d) => d.volume))
   const changePct = previous ? (latest.close / previous.close - 1) * 100 : 0
   const volumeRatio = volumeBase > 0 ? latest.volume / volumeBase : 0
 
   if (stageOverride) {
     const tone = stageOverride === 'Markup' ? 'strong' : stageOverride === '回踩/弱势' ? 'weak' : 'watch'
-    return { changePct, latestClose: latest.close, ma20, ma50, volumeRatio, ...levels, phase: stageOverride, tone }
+    return { changePct, latestClose: latest.close, ma20, ma50, volumeRatio, ...levels, phase: stageOverride, tone, vpSummary }
   }
 
   const upperBand = levels.support + (levels.resistance - levels.support) * 0.72
   const lowerBand = levels.support + (levels.resistance - levels.support) * 0.28
   if (latest.close > ma20 && ma20 >= ma50 && latest.close >= upperBand) {
-    return { changePct, latestClose: latest.close, ma20, ma50, volumeRatio, ...levels, phase: '右侧走强', tone: 'strong' }
+    return { changePct, latestClose: latest.close, ma20, ma50, volumeRatio, ...levels, phase: '右侧走强', tone: 'strong', vpSummary }
   }
   if (latest.close < ma20 || latest.close <= lowerBand) {
-    return { changePct, latestClose: latest.close, ma20, ma50, volumeRatio, ...levels, phase: '回踩/弱势', tone: 'weak' }
+    return { changePct, latestClose: latest.close, ma20, ma50, volumeRatio, ...levels, phase: '回踩/弱势', tone: 'weak', vpSummary }
   }
-  return { changePct, latestClose: latest.close, ma20, ma50, volumeRatio, ...levels, phase: '区间观察', tone: 'watch' }
+  return { changePct, latestClose: latest.close, ma20, ma50, volumeRatio, ...levels, phase: '区间观察', tone: 'watch', vpSummary }
 }
 
-function buildPriceLevels(data: KlineRow[]) {
+function buildPriceLevels(data: KlineRow[], vpOverlay?: VolumeProfileOverlay | null) {
+  if (vpOverlay) {
+    return { support: vpOverlay.summary.val, resistance: vpOverlay.summary.vah }
+  }
   const recent = data.slice(-60)
   return {
-    support: Math.min(...recent.map((d) => d.low)),
-    resistance: Math.max(...recent.map((d) => d.high)),
+    support: recent.length > 0 ? Math.min(...recent.map((d) => d.low)) : 0,
+    resistance: recent.length > 0 ? Math.max(...recent.map((d) => d.high)) : 0,
   }
 }
 

@@ -9,7 +9,6 @@ from collections.abc import Generator
 from dataclasses import dataclass, field
 from typing import Any
 
-import httpx
 import openai
 
 from cli.providers.base import LLMProvider
@@ -20,7 +19,7 @@ logger = logging.getLogger(__name__)
 _FATAL_HTTP = frozenset({401, 403, 429})
 _FATAL_EXC = frozenset({"AuthenticationError", "PermissionDenied", "RateLimitError"})
 
-_TIMEOUT = httpx.Timeout(300.0, connect=60.0)
+_TIMEOUT = openai.Timeout(300.0, connect=60.0)
 
 
 @dataclass

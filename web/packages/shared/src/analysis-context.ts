@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import type { ValueSnapshot } from './agent-market'
 import type { KlineDataQuality, KlineRow } from './chat-tools'
+import { VOLUME_PROFILE_SUMMARY_SCHEMA, formatVolumeProfileLines, summarizeVolumeProfile } from './volume-profile'
 
 export const CONTEXT_EVIDENCE_SCHEMA = z.object({
   id: z.string(),
@@ -34,6 +35,7 @@ export const ANALYSIS_CONTEXT_PACK_SCHEMA = z.object({
     ma50: z.number().nullable(),
     recentHigh: z.number().nullable(),
     recentLow: z.number().nullable(),
+    volumeProfile: VOLUME_PROFILE_SUMMARY_SCHEMA.nullable().optional(),
   }),
   value: z.object({
     source: z.string(),
@@ -74,6 +76,7 @@ export function buildStockAnalysisContextPack(args: {
       ma50: average(kline.slice(-50)),
       recentHigh: recent20.length > 0 ? Math.max(...recent20.map((row) => row.high)) : null,
       recentLow: recent20.length > 0 ? Math.min(...recent20.map((row) => row.low)) : null,
+      volumeProfile: summarizeVolumeProfile(kline),
     },
     value: {
       source: valueSnapshot.source,
@@ -106,6 +109,7 @@ export function formatAnalysisContextPack(pack: AnalysisContextPack): string {
     `分析上下文包 ${pack.version}：${pack.symbol}${pack.name ? ` ${pack.name}` : ''}`,
     `行情依据：${pack.dataQuality.source}；最新交易日 ${pack.dataQuality.latestTradingDate || '未知'}；样本 ${pack.technical.rows} 根`,
     `技术摘要：最新收盘 ${formatNumber(pack.technical.latestClose)}；单日涨跌 ${formatPercent(pack.technical.changePct)}；MA20 ${formatNumber(pack.technical.ma20)}；MA50 ${formatNumber(pack.technical.ma50)}；近20日高低 ${formatNumber(pack.technical.recentHigh)} / ${formatNumber(pack.technical.recentLow)}`,
+    ...(pack.technical.volumeProfile ? formatVolumeProfileLines(pack.technical.volumeProfile) : []),
     `价值面：${pack.value.source}；报告期 ${pack.value.asOf || '未知'}；指标${pack.value.metricsAvailable ? '可用' : '不可用'}`,
     '证据：',
     ...pack.evidence.map((item) => `- ${item.kind} | ${item.source} | ${item.identifier} | ${item.asOf || '未知'} | ${item.summary}`),
