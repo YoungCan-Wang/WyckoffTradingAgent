@@ -23,6 +23,9 @@ OPERATION_POOL_KEYS = (
 INVALIDATED_POOL_KEYS = ("\u903b\u8f91\u7834\u4ea7", "invalidated")
 BUILDING_POOL_KEYS = ("\u50a8\u5907\u8425\u5730", "building cause")
 SPRINGBOARD_POOL_KEYS = ("\u8d77\u8df3\u677f", "springboard")
+# Prompt puts 反面证据 after 起跳板; models often nest it as ### under ## 起跳板
+# (mirroring 储备营地's ### 近就绪). Peer-level cut alone would keep reading those codes.
+SPRINGBOARD_END_TOKENS = ("反面证据", "Counterevidence", "自我质疑")
 
 # LLM \u4e09\u5206\u7c7b\u5224\u5b9a\uff0c\u7528\u4e8e\u4e8b\u540e\u8bc4\u4f30 LLM \u662f\u5426\u771f\u7684\u6709\u533a\u5206\u5ea6\u3002
 # \u53ea\u6709\u628a\u300c\u88ab\u5426\u51b3\u7684\u300d\u4e5f\u8bb0\u5f55\u4e0b\u6765\uff0c\u624d\u80fd\u56de\u7b54"\u62e6\u5bf9\u4e86\u5417"\u2014\u2014\u6b64\u524d\u4ec5\u6807\u8bb0\u653e\u884c\u7684
@@ -69,13 +72,18 @@ def extract_step3_verdicts(
     # 裸匹配「起跳板 / Springboard」会命中储备营地下常见的「近就绪（接近起跳板）」
     # 子标题；再叠加“更深标题不切分组”，这些本应 building 的代码会被写成 springboard。
     buckets = (
-        (STEP3_VERDICT_BUILDING, ("储备营地", "Building Cause"), BUILDING_POOL_KEYS),
-        (STEP3_VERDICT_SPRINGBOARD, ("处于起跳板", "On the Springboard"), SPRINGBOARD_POOL_KEYS),
-        (STEP3_VERDICT_INVALIDATED, ("逻辑破产", "Invalidated"), INVALIDATED_POOL_KEYS),
+        (STEP3_VERDICT_BUILDING, ("储备营地", "Building Cause"), BUILDING_POOL_KEYS, ()),
+        (
+            STEP3_VERDICT_SPRINGBOARD,
+            ("处于起跳板", "On the Springboard"),
+            SPRINGBOARD_POOL_KEYS,
+            SPRINGBOARD_END_TOKENS,
+        ),
+        (STEP3_VERDICT_INVALIDATED, ("逻辑破产", "Invalidated"), INVALIDATED_POOL_KEYS, ()),
     )
     verdicts: dict[str, str] = {}
-    for verdict, md_tokens, struct_keys in buckets:
-        codes = _extract_markdown_section_codes(report, allowed_set, start_tokens=md_tokens)
+    for verdict, md_tokens, struct_keys, end_tokens in buckets:
+        codes = _extract_markdown_section_codes(report, allowed_set, start_tokens=md_tokens, end_tokens=end_tokens)
         for code in _extract_structured_section_codes(report, allowed_set, struct_keys):
             if code not in codes:
                 codes.append(code)
@@ -89,6 +97,7 @@ def _extract_markdown_section_codes(
     allowed_codes: set[str],
     *,
     start_tokens: tuple[str, ...],
+    end_tokens: tuple[str, ...] = (),
 ) -> list[str]:
     in_section = False
     section_level = 0
@@ -100,6 +109,11 @@ def _extract_markdown_section_codes(
             if any(token.lower() in line.lower() for token in start_tokens):
                 in_section = True
                 section_level = level
+                continue
+            # Hard stop tokens cut at any depth: nested ### 反面证据 under ## 起跳板
+            # must not keep feeding reserve/invalidated codes into the springboard pool.
+            if in_section and end_tokens and any(token.lower() in line.lower() for token in end_tokens):
+                in_section = False
                 continue
             # 更深层级的子标题（如储备营地下的「近就绪 / 早期」）不结束当前分组，
             # 否则子标题里的代码会全部漏掉。只有同级或更浅的标题才切出分组。
@@ -224,13 +238,14 @@ def try_parse_structured_report(
 
 
 def extract_ops_codes_from_markdown(report: str, allowed_codes: set[str]) -> list[str]:
-    # Same peer-heading cut as verdict extraction: prompt puts「反面证据」after
-    # 「处于起跳板」, and stop-token-only cuts kept sucking codes from that
-    # section into is_ai_recommended → Step4/OMS.
+    # Peer-heading cut plus hard end tokens: prompt puts「反面证据」after
+    # 「处于起跳板」at ##, but models often nest it as ### (like 储备营地 subsections).
+    # Either form must stop before those codes become is_ai_recommended → Step4/OMS.
     return _extract_markdown_section_codes(
         report,
         allowed_codes,
         start_tokens=("处于起跳板", "On the Springboard"),
+        end_tokens=SPRINGBOARD_END_TOKENS,
     )
 
 
@@ -279,6 +294,9 @@ def extract_operation_pool_springboards(
             if any(token.lower() in line.lower() for token in start_tokens):
                 in_ops_section = True
                 section_level = level
+                continue
+            if in_ops_section and any(token.lower() in line.lower() for token in SPRINGBOARD_END_TOKENS):
+                in_ops_section = False
                 continue
             if in_ops_section and level <= section_level:
                 in_ops_section = False
