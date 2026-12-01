@@ -4670,3 +4670,21 @@ def test_mainline_evening_review_excludes_speculative_streaks_and_filters_inst_d
     assert "RPS72" in body.split("4️⃣")[1] and "L2+L3" in body.split("4️⃣")[1]
     assert "建议买入区间" in body.split("4️⃣")[1] and "📦建议" in body.split("4️⃣")[1]
     assert "588200.SH" in body.split("4️⃣")[1] and "主线验钞" in title
+
+
+def test_ws_daemon_latest_trace_signature_detects_new_trace(tmp_path) -> None:
+    ws_mod = _load_ws_daemon_module()
+    sub = tmp_path / "run_263" / "artifacts"
+    sub.mkdir(parents=True)
+    f_old = sub / "review_trace_20261127.json.gz"
+    f_old.write_bytes(b"old")
+    sig1 = ws_mod._latest_trace_signature(trace_dir=tmp_path)
+    assert sig1[0] == "review_trace_20261127.json.gz"
+
+    sub2 = tmp_path / "run_264" / "artifacts"
+    sub2.mkdir(parents=True)
+    f_new = sub2 / "review_trace_20261130.json.gz"
+    f_new.write_bytes(b"new")
+    sig2 = ws_mod._latest_trace_signature(trace_dir=tmp_path)
+    assert sig2[0] == "review_trace_20261130.json.gz"
+    assert sig2 != sig1

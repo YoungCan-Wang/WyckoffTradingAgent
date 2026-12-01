@@ -754,6 +754,19 @@ async def _ws_session_once(
             )
 
 
+def _latest_trace_signature(explicit_trace: str | None = None, trace_dir: Path | None = None) -> tuple[str, float]:
+    """Return (filename, mtime) of latest trace so long-running WS reloads after morning trace sync."""
+    if explicit_trace:
+        p = Path(explicit_trace)
+        return (str(p), p.stat().st_mtime) if p.exists() else ("", 0.0)
+    root = trace_dir or (Path.home() / ".wyckoff" / "traces")
+    files = list(root.rglob("review_trace_*.json.gz")) if root.exists() else []
+    if not files:
+        return ("", 0.0)
+    latest = max(files, key=lambda p: p.name)
+    return (latest.name, latest.stat().st_mtime)
+
+
 async def run_ws_stream(args: argparse.Namespace) -> None:
     """Persistent WebSocket daemon with trading-session sleep and reconnect recovery."""
     load_env_file()
@@ -763,6 +776,7 @@ async def run_ws_stream(args: argparse.Namespace) -> None:
         return
     holdings = parse_holdings_arg(args.holding)
     l2_map = load_wyckoff_l2_map(args.trace)
+    trace_sig = _latest_trace_signature(args.trace)
     watch_symbols = [str(w).strip() for w in (args.watch or []) if str(w).strip()]
     priority_syms = build_ws_priority_symbols(holdings, l2_map, watch_symbols=watch_symbols)
     url = f"{WS_STREAM_URL}?api_key={api_key}"
@@ -784,10 +798,16 @@ async def run_ws_stream(args: argparse.Namespace) -> None:
             today_str = cn_today().isoformat()
             cooldowns = {}
             l2_map = load_wyckoff_l2_map(args.trace)
+            trace_sig = _latest_trace_signature(args.trace)
             priority_syms = build_ws_priority_symbols(holdings, l2_map, watch_symbols=watch_symbols)
         if not args.ignore_hours and not is_cn_trading_session(datetime.fromtimestamp(now_ts, tz=CN_TZ)):
             await asyncio.sleep(15.0)
             continue
+        curr_sig = _latest_trace_signature(args.trace)
+        if curr_sig != trace_sig:
+            trace_sig = curr_sig
+            l2_map = load_wyckoff_l2_map(args.trace)
+            priority_syms = build_ws_priority_symbols(holdings, l2_map, watch_symbols=watch_symbols)
         try:
             cooldowns, hit_deadline = await _ws_session_once(
                 url, priority_syms, holdings, l2_map, cooldowns, watch_symbols, deadline, args
