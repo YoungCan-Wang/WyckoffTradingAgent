@@ -316,6 +316,45 @@ def test_restore_timeout_keeps_same_user_when_disk_unchanged(tmp_path, monkeypat
     assert disk["user_id"] == "alice"
 
 
+def test_restore_persists_rotated_rt_before_get_user_transient_failure(tmp_path, monkeypatch):
+    """Expired-AT set_session consumes RT1; get_user timeout must not orphan RT2 on disk."""
+    _point_session(tmp_path, monkeypatch)
+    local_auth.save_session(
+        {
+            "user_id": "alice",
+            "email": "alice@example.test",
+            "access_token": "alice-expired-at",
+            "refresh_token": "alice-rt1",
+        }
+    )
+    rotated = SimpleNamespace(access_token="alice-at2", refresh_token="alice-rt2")
+
+    class Auth(_FakeAuth):
+        def set_session(self, access_token: str, refresh_token: str):
+            assert refresh_token == "alice-rt1"
+            self._session = rotated
+            return SimpleNamespace(session=rotated)
+
+        def get_user(self):
+            raise TimeoutError("timed out on GET /user after refresh")
+
+        def get_session(self):
+            return self._session
+
+    monkeypatch.setattr(local_auth, "_create_client", lambda: _FakeClient(Auth()))
+    monkeypatch.setattr(local_auth, "auto_relogin", lambda: {"user_id": "should-not-run"})
+
+    result = local_auth.restore_session()
+
+    disk = local_auth.load_session()
+    assert disk is not None
+    assert disk["refresh_token"] == "alice-rt2"
+    assert disk["access_token"] == "alice-at2"
+    assert result is not None
+    assert result["refresh_token"] == "alice-rt2"
+    assert result["access_token"] == "alice-at2"
+
+
 def test_merge_refuses_stale_refresh_when_disk_already_rotated(tmp_path, monkeypatch):
     _point_session(tmp_path, monkeypatch)
     local_auth.save_session(

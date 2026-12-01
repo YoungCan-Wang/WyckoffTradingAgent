@@ -92,23 +92,30 @@ def restore_session() -> dict[str, Any] | None:
     expected_refresh_token = str(data.get("refresh_token") or "")
     try:
         client = _create_client()
-        client.auth.set_session(data["access_token"], data["refresh_token"])
+        resp = client.auth.set_session(data["access_token"], data["refresh_token"])
+        # Expired-AT set_session refreshes and consumes RT1 server-side. Persist
+        # RT2 before get_user: a transient failure there used to return/leave RT1
+        # on disk while RT2 lived only in this doomed client — next restore then
+        # hit Already Used and cleared a recoverable session.
+        session = getattr(resp, "session", None) or client.auth.get_session()
+        adopted = _persist_restored_session_tokens(
+            data, session, expected_user_id=expected_user_id, expected_refresh_token=expected_refresh_token
+        )
+        if adopted is None:
+            return load_session()
+        expected_refresh_token = adopted
         user_resp = client.auth.get_user()
         if not user_resp or not user_resp.user:
             if _clear_session_if_same_user(expected_user_id, expected_refresh_token=expected_refresh_token):
                 return auto_relogin()
             return load_session()
         session = client.auth.get_session()
-        if session:
-            data["access_token"] = session.access_token
-            data["refresh_token"] = session.refresh_token
-            if not _save_session_if_same_user(
-                expected_user_id,
-                data,
-                expected_refresh_token=expected_refresh_token,
-            ):
-                logger.warning("refusing to persist restored session: disk identity changed during refresh")
-                return load_session()
+        adopted = _persist_restored_session_tokens(
+            data, session, expected_user_id=expected_user_id, expected_refresh_token=expected_refresh_token
+        )
+        if adopted is None:
+            return load_session()
+        expected_refresh_token = adopted
         return _restored_session_if_disk_unchanged(
             expected_user_id, data, expected_refresh_token=expected_refresh_token
         )
@@ -342,6 +349,35 @@ def _restored_session_if_disk_unchanged(
             logger.warning("refusing to return restored session: disk refresh rotated during refresh")
             return disk
     return data
+
+
+def _persist_restored_session_tokens(
+    data: dict[str, Any],
+    session: Any,
+    *,
+    expected_user_id: str,
+    expected_refresh_token: str,
+) -> str | None:
+    """Copy session tokens into ``data`` and CAS-write; return RT for later CAS.
+
+    ``None`` means disk identity/RT moved — caller should ``return load_session()``.
+    """
+    if session is None:
+        return expected_refresh_token
+    new_at = getattr(session, "access_token", None)
+    new_rt = getattr(session, "refresh_token", None)
+    if not new_at or not new_rt:
+        return expected_refresh_token
+    data["access_token"] = new_at
+    data["refresh_token"] = new_rt
+    if not _save_session_if_same_user(
+        expected_user_id,
+        data,
+        expected_refresh_token=expected_refresh_token,
+    ):
+        logger.warning("refusing to persist restored session: disk identity changed during refresh")
+        return None
+    return str(new_rt)
 
 
 def _save_session_if_same_user(
