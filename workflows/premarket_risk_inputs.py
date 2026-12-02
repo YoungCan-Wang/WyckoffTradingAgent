@@ -309,7 +309,8 @@ def _fetch_a50_with_akshare(out: dict) -> dict:
             last_error = exc
             time.sleep(0.4)
     try:
-        return _a50_from_spot(ak.futures_global_spot_em(), out)
+        spot_fn = getattr(ak, "futures_global_realtime_em", None) or ak.futures_global_spot_em
+        return _a50_from_spot(spot_fn(), out)
     except Exception as spot_exc:
         raise RuntimeError(f"{last_error or 'hist_fail'}; spot_fallback={spot_exc}") from spot_exc
 

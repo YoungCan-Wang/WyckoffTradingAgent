@@ -385,6 +385,7 @@ def fetch_ohlcv_fallback(
     runtime_config: FetchRuntimeConfig | None = None,
 ) -> tuple[dict[str, pd.DataFrame], dict[str, int | float]]:
     config = (runtime_config or DEFAULT_FETCH_RUNTIME_CONFIG).normalized()
+    socket.setdefaulttimeout(config.socket_timeout)
     counters = FetchCounters()
     total_batches = (len(symbols) + batch_size - 1) // batch_size if symbols else 0
     _log_fetch_start(symbols, executor_mode, batch_size, max_workers, batch_timeout, total_batches, config)

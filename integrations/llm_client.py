@@ -10,7 +10,9 @@ from __future__ import annotations
 import logging
 import os
 import time
+from contextlib import suppress
 from dataclasses import dataclass
+from typing import Any
 
 from integrations._llm_types import (
     DEFAULT_GEMINI_MODEL,
@@ -609,6 +611,13 @@ def _sleep_gemini_retry(attempt: int, exc: Exception) -> None:
     time.sleep(sleep_s)
 
 
+def _close_gemini_client(client: Any) -> None:
+    close_fn = getattr(client, "close", None)
+    if callable(close_fn):
+        with suppress(Exception):
+            close_fn()
+
+
 def _call_gemini(
     model: str,
     api_key: str,
@@ -625,28 +634,31 @@ def _call_gemini(
     from google.genai import types
 
     client = genai.Client(api_key=api_key, http_options=_gemini_http_options(timeout, base_url))
-    contents = _gemini_contents(user_message, images)
-    budget = _gemini_output_budget(max_output_tokens)
-    level = _accepted_gemini_thinking_level(model, thinking_level)
-    expanded = False
-    last_err: Exception | None = None
-    attempt = 1
-    while attempt <= GEMINI_MAX_RETRIES:
-        config = _gemini_config(types, system_prompt, budget, level)
-        try:
-            return _gemini_generate_once(client, model, contents, config, allow_truncated_text)
-        except _GeminiOutputTruncated as exc:
-            last_err = exc
-            next_budget = _expanded_gemini_budget(budget)
-            if expanded or next_budget <= budget:
-                break
-            logger.warning("gemini output truncated at max_output_tokens=%s; retry once at %s", budget, next_budget)
-            budget = next_budget
-            expanded = True
-        except Exception as exc:
-            last_err = exc
-            if attempt >= GEMINI_MAX_RETRIES:
-                break
-            _sleep_gemini_retry(attempt, exc)
-            attempt += 1
-    raise RuntimeError(f"Gemini 调用失败: {last_err}")
+    try:
+        contents = _gemini_contents(user_message, images)
+        budget = _gemini_output_budget(max_output_tokens)
+        level = _accepted_gemini_thinking_level(model, thinking_level)
+        expanded = False
+        last_err: Exception | None = None
+        attempt = 1
+        while attempt <= GEMINI_MAX_RETRIES:
+            config = _gemini_config(types, system_prompt, budget, level)
+            try:
+                return _gemini_generate_once(client, model, contents, config, allow_truncated_text)
+            except _GeminiOutputTruncated as exc:
+                last_err = exc
+                next_budget = _expanded_gemini_budget(budget)
+                if expanded or next_budget <= budget:
+                    break
+                logger.warning("gemini output truncated at max_output_tokens=%s; retry once at %s", budget, next_budget)
+                budget = next_budget
+                expanded = True
+            except Exception as exc:
+                last_err = exc
+                if attempt >= GEMINI_MAX_RETRIES:
+                    break
+                _sleep_gemini_retry(attempt, exc)
+                attempt += 1
+        raise RuntimeError(f"Gemini 调用失败: {last_err}")
+    finally:
+        _close_gemini_client(client)

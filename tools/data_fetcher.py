@@ -91,12 +91,16 @@ def _complete_partial_batch(
         return df_map, stats
     suspended = _suspended_symbols(window.end_trade_date)
     retry_symbols = [symbol for symbol in missing if symbol not in suspended]
-    if retry_symbols:
-        fallback_map, fallback_stats = ohlcv_fallback_fetcher.fetch_ohlcv_fallback(
-            symbols=retry_symbols,
-            window=window,
-            **fallback_kwargs,
+    max_fallback = _max_partial_fallback_symbols()
+    if len(retry_symbols) > max_fallback:
+        logger.warning(
+            "TickFlow batch missing %s symbols (>%s cap); skipping per-symbol fallback polling",
+            len(retry_symbols),
+            max_fallback,
         )
+        stats["partial_fallback_skipped"] = len(retry_symbols)
+    elif retry_symbols:
+        fallback_map, fallback_stats = _run_non_tickflow_fallback(retry_symbols, window, fallback_kwargs)
         df_map.update(fallback_map)
         stats["partial_fallback_requested"] = len(retry_symbols)
         stats["partial_fallback_ok"] = len(fallback_map)
@@ -107,6 +111,37 @@ def _complete_partial_batch(
     stats["fetch_ok"] = len(df_map)
     stats["fetch_fail"] = len([symbol for symbol in symbols if symbol not in df_map and symbol not in suspended])
     return df_map, stats
+
+
+def _max_partial_fallback_symbols() -> int:
+    import os
+
+    try:
+        return max(int(os.getenv("FUNNEL_PARTIAL_FALLBACK_MAX_SYMBOLS", "300")), 1)
+    except ValueError:
+        return 300
+
+
+def _run_non_tickflow_fallback(
+    retry_symbols: list[str],
+    window,
+    fallback_kwargs: dict,
+) -> tuple[dict[str, pd.DataFrame], dict[str, int | float]]:
+    import os
+
+    prev = os.environ.get("DATA_SOURCE_DISABLE_TICKFLOW")
+    os.environ["DATA_SOURCE_DISABLE_TICKFLOW"] = "1"
+    try:
+        return ohlcv_fallback_fetcher.fetch_ohlcv_fallback(
+            symbols=retry_symbols,
+            window=window,
+            **fallback_kwargs,
+        )
+    finally:
+        if prev is None:
+            os.environ.pop("DATA_SOURCE_DISABLE_TICKFLOW", None)
+        else:
+            os.environ["DATA_SOURCE_DISABLE_TICKFLOW"] = prev
 
 
 def _suspended_symbols(trade_date) -> set[str]:
