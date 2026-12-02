@@ -982,10 +982,36 @@ def _iter_trade_order_pages(
         offset += page_size
 
 
-def _cancel_trade_order_ids(client: Client, active_ids: list[Any]) -> None:
-    for start in range(0, len(active_ids), _CANCEL_ID_CHUNK):
-        chunk = active_ids[start : start + _CANCEL_ID_CHUNK]
-        client.table(TABLE_TRADE_ORDERS).update({"status": "CANCELLED"}).in_("id", chunk).execute()
+def _cancel_trade_order_ids(client: Client, active_rows: list[tuple[Any, str]]) -> None:
+    """按 id 分块取消；中段失败时把已取消行恢复到原 status，避免半截 supersede。"""
+    done: list[tuple[Any, str]] = []
+    try:
+        for start in range(0, len(active_rows), _CANCEL_ID_CHUNK):
+            chunk = active_rows[start : start + _CANCEL_ID_CHUNK]
+            ids = [row_id for row_id, _status in chunk]
+            client.table(TABLE_TRADE_ORDERS).update({"status": "CANCELLED"}).in_("id", ids).execute()
+            done.extend(chunk)
+    except Exception:
+        _restore_trade_order_statuses(client, done)
+        raise
+
+
+def _restore_trade_order_statuses(client: Client, rows: list[tuple[Any, str]]) -> None:
+    by_status: dict[str, list[Any]] = {}
+    for row_id, status in rows:
+        key = str(status or "").strip() or "APPROVED"
+        by_status.setdefault(key, []).append(row_id)
+    for status, ids in by_status.items():
+        for start in range(0, len(ids), _CANCEL_ID_CHUNK):
+            chunk = ids[start : start + _CANCEL_ID_CHUNK]
+            try:
+                client.table(TABLE_TRADE_ORDERS).update({"status": status}).in_("id", chunk).execute()
+            except Exception:
+                logger.exception(
+                    "[supabase_portfolio] restore trade_orders after partial cancel failed: status=%s count=%s",
+                    status,
+                    len(chunk),
+                )
 
 
 def cancel_trade_orders(
@@ -1001,8 +1027,8 @@ def cancel_trade_orders(
     require_server_write_context("cancel trade_orders")
     try:
         client = _get_supabase_admin_client()
-        active_ids = [
-            row["id"]
+        active_rows = [
+            (row["id"], str(row.get("status") or ""))
             for row in _iter_trade_order_pages(
                 client,
                 select="id,status,run_id",
@@ -1014,9 +1040,9 @@ def cancel_trade_orders(
             )
             if row.get("id") is not None and _is_active_trade_order_status(row.get("status"))
         ]
-        if active_ids:
-            _cancel_trade_order_ids(client, active_ids)
-        return len(active_ids)
+        if active_rows:
+            _cancel_trade_order_ids(client, active_rows)
+        return len(active_rows)
     except Exception as e:
         logger.warning("[supabase_portfolio] cancel_trade_orders failed: %s", e)
         if raise_on_error:

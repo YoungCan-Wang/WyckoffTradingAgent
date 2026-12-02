@@ -236,18 +236,22 @@ def mark_ai_recommendations(
     try:
         client = _get_supabase_admin_client()
         now_iso = datetime.now(UTC).isoformat()
-        # 先全量置 false，再对白名单置 true，避免前一次残留。
-        client.table(TABLE_RECOMMENDATION_TRACKING).update({"is_ai_recommended": False, "updated_at": now_iso}).eq(
-            "recommend_date", recommend_date
-        ).execute()
-        _write_step3_verdicts(client, recommend_date, step3_verdicts, now_iso)
-
         code_map = ai_code_ints(ai_codes)
-        if code_map:
-            code_ints = sorted(set(code_map.values()))
+        code_ints = sorted(set(code_map.values()))
+        # 先白名单置 true，再对其余置 false。若先全量 false 后白名单写入失败，
+        # 当日 is_ai_recommended 会被清空且无法回滚。中断时宁可短暂多标，不可整表抹掉。
+        if code_ints:
             client.table(TABLE_RECOMMENDATION_TRACKING).update({"is_ai_recommended": True, "updated_at": now_iso}).eq(
                 "recommend_date", recommend_date
             ).in_("code", code_ints).execute()
+            client.table(TABLE_RECOMMENDATION_TRACKING).update({"is_ai_recommended": False, "updated_at": now_iso}).eq(
+                "recommend_date", recommend_date
+            ).not_.in_("code", code_ints).execute()
+        else:
+            client.table(TABLE_RECOMMENDATION_TRACKING).update({"is_ai_recommended": False, "updated_at": now_iso}).eq(
+                "recommend_date", recommend_date
+            ).execute()
+        _write_step3_verdicts(client, recommend_date, step3_verdicts, now_iso)
         updates = springboard_updates or {}
         for code6, code_int in code_map.items():
             payload = springboard_ai_payload(updates.get(code6))
