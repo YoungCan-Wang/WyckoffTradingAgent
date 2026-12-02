@@ -564,14 +564,14 @@ def fetch_wscn_telegraph(timeout: float = 4.0) -> list[dict[str, Any]]:
     return items
 
 
-def fetch_fuyao_telegraph(timeout: float = 4.0) -> list[dict[str, Any]]:
+def fetch_fuyao_telegraph(timeout: float = 2.0) -> list[dict[str, Any]]:
     """Fetch THS Fuyao 7x24 A-share news flashes when `FUYAO_API_KEY` is configured."""
     if os.environ.get("PYTEST_CURRENT_TEST"):
         return []
     try:
         from integrations.fuyao_client import FuyaoClient
 
-        cli = FuyaoClient(timeout=timeout)
+        cli = FuyaoClient(timeout=timeout, fast_fail=True, max_wall_seconds=2.5)
         if not cli.is_configured:
             return []
         rows = cli.get_news_flash(tag_id=21103, seq="0")

@@ -23,6 +23,8 @@ from integrations.fuyao_client import FuyaoClient, to_thscode  # noqa: E402
 
 CN_TZ = ZoneInfo("Asia/Shanghai")
 CONCEPTS_CACHE_PATH = Path("/tmp/wyckoff_fuyao_concepts_cache.json")
+CONCEPTS_SNAP_CACHE_PATH = Path("/tmp/wyckoff_fuyao_concepts_snap_cache.json")
+HOT_CACHE_PATH = Path("/tmp/wyckoff_fuyao_hot_cache.json")
 INTRADAY_CACHE_PATH = Path("/tmp/wyckoff_fuyao_intraday_cache.json")
 ABNORMAL_CACHE_PATH = Path("/tmp/wyckoff_fuyao_abnormal_cache.json")
 
@@ -71,12 +73,18 @@ def _sanitize_card_text(text: Any) -> str:
     return cleaned.replace("连板", "连涨").replace("禁止", "严禁").replace("股吧", "社区")
 
 
-def _default_client(client: FuyaoClient | None = None) -> FuyaoClient | None:
+def _default_client(
+    client: FuyaoClient | None = None,
+    *,
+    fast_fail: bool = False,
+    timeout: float = 5.0,
+    max_wall_seconds: float | None = 12.0,
+) -> FuyaoClient | None:
     if client is not None:
         return client if client.is_configured else None
     if os.environ.get("PYTEST_CURRENT_TEST"):
         return None
-    cli = FuyaoClient()
+    cli = FuyaoClient(timeout=timeout, fast_fail=fast_fail, max_wall_seconds=max_wall_seconds)
     return cli if cli.is_configured else None
 
 
@@ -112,7 +120,7 @@ def _collect_target_codes(holdings: dict[str, dict[str, Any]], l2_map: dict[str,
 def fetch_abnormal_monitor_map(client: FuyaoClient | None = None, use_cache: bool = True) -> dict[str, str]:
     """Return active `{code6: label}` map of severely abnormal / focus-monitored stocks."""
     if use_cache and not os.environ.get("PYTEST_CURRENT_TEST"):
-        cached = _read_json_cache(ABNORMAL_CACHE_PATH, 900.0)
+        cached = _read_json_cache(ABNORMAL_CACHE_PATH, 14400.0)
         if isinstance(cached, dict):
             return {str(k): str(v) for k, v in cached.items()}
     cli = _default_client(client)
@@ -134,9 +142,14 @@ def fetch_top_ths_concepts(
     client: FuyaoClient | None = None,
     top_n: int = 5,
     min_amt_yi: float = 50.0,
+    use_cache: bool = True,
 ) -> list[dict[str, Any]]:
     """Rank active THS concept indices excluding generic style/cross-listing tags."""
-    cli = _default_client(client)
+    if use_cache and not os.environ.get("PYTEST_CURRENT_TEST"):
+        cached_rows = _read_json_cache(CONCEPTS_SNAP_CACHE_PATH, 600.0)
+        if isinstance(cached_rows, list) and cached_rows:
+            return cached_rows[:top_n]
+    cli = _default_client(client, fast_fail=True, timeout=2.0, max_wall_seconds=4.0)
     if cli is None:
         return []
     catalog = None if os.environ.get("PYTEST_CURRENT_TEST") else _read_json_cache(CONCEPTS_CACHE_PATH, 86400.0)
@@ -170,6 +183,8 @@ def fetch_top_ths_concepts(
             }
         )
     rows.sort(key=lambda r: (r["pct"], r["amt_yi"]), reverse=True)
+    if rows and use_cache and not os.environ.get("PYTEST_CURRENT_TEST"):
+        _write_json_cache(CONCEPTS_SNAP_CACHE_PATH, rows[:15])
     return rows[:top_n]
 
 
@@ -181,7 +196,7 @@ def fetch_call_auction_fuyao_context(
     client: FuyaoClient | None = None,
 ) -> dict[str, Any]:
     """Collect Fuyao call-auction bellwethers, holding unmatched volume, and warnings."""
-    cli = _default_client(client)
+    cli = _default_client(client, fast_fail=True, timeout=2.0, max_wall_seconds=3.5)
     if cli is None:
         return {}
     targets = _collect_target_codes(holdings, l2_map)
@@ -267,34 +282,57 @@ def format_call_auction_fuyao_sections(
     return secs
 
 
+def _fetch_hot_pair(cli: FuyaoClient, *, allow_cache: bool) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    if allow_cache and not os.environ.get("PYTEST_CURRENT_TEST"):
+        cached = _read_json_cache(HOT_CACHE_PATH, 600.0)
+        if isinstance(cached, dict) and (cached.get("hot") or cached.get("skyrocket")):
+            return list(cached.get("hot") or []), list(cached.get("skyrocket") or [])
+    hot = cli.get_hot_stocks(period="day", limit=6)
+    sky = cli.get_skyrocket_stocks(period="hour", limit=5)
+    if (hot or sky) and allow_cache and not os.environ.get("PYTEST_CURRENT_TEST"):
+        _write_json_cache(HOT_CACHE_PATH, {"hot": hot, "skyrocket": sky})
+    return hot, sky
+
+
 def fetch_intraday_fuyao_pulse(
     holdings: dict[str, dict[str, Any]],
     l2_map: dict[str, dict[str, Any]],
     date_iso: str = "",
     client: FuyaoClient | None = None,
     use_cache: bool = True,
+    cache_path: Path = INTRADAY_CACHE_PATH,
 ) -> dict[str, Any]:
-    """Fetch throttled intraday Fuyao ecosystem snapshot (seal rate, THS concepts, anomalies)."""
-    if use_cache and not os.environ.get("PYTEST_CURRENT_TEST"):
-        cached = _read_json_cache(INTRADAY_CACHE_PATH, 240.0)
-        if isinstance(cached, dict) and cached.get("date") == (date_iso or cached.get("date")):
-            return cached
-    cli = _default_client(client)
+    """Fetch throttled intraday Fuyao ecosystem snapshot with stale-while-revalidate fallback."""
+    stale_payload: dict[str, Any] | None = None
+    stale_hm = ""
+    if use_cache and cache_path.exists():
+        age = time.time() - cache_path.stat().st_mtime
+        cached = _read_json_cache(cache_path, 1200.0)
+        if isinstance(cached, dict) and (not date_iso or cached.get("date") in ("", date_iso)):
+            if age <= 300.0:
+                return cached
+            stale_payload = cached
+            stale_hm = datetime.fromtimestamp(cache_path.stat().st_mtime, tz=CN_TZ).strftime("%H:%M")
+    cli = _default_client(client, fast_fail=True, timeout=2.0, max_wall_seconds=4.0)
     if cli is None:
-        return {}
+        return {**stale_payload, "stale_hm": stale_hm} if stale_payload else {}
     equity_holdings = [to_thscode(s) for s in holdings or () if not str(s).startswith(("51", "15", "56", "58"))]
+    hot, sky = _fetch_hot_pair(cli, allow_cache=use_cache)
     payload = {
         "date": date_iso,
         "limit_stats": cli.get_limit_up_statistics(date_iso),
         "limit_down_cnt": len(cli.get_limit_down_pool(size=50)),
-        "concepts": fetch_top_ths_concepts(cli, top_n=5, min_amt_yi=30.0),
-        "hot": cli.get_hot_stocks(period="day", limit=6),
-        "skyrocket": cli.get_skyrocket_stocks(period="hour", limit=5),
+        "concepts": fetch_top_ths_concepts(cli, top_n=5, min_amt_yi=30.0, use_cache=use_cache),
+        "hot": hot,
+        "skyrocket": sky,
         "anomalies": cli.get_anomaly_analysis_stock(equity_holdings) if equity_holdings else [],
         "abnormal": fetch_abnormal_monitor_map(cli),
     }
-    if use_cache and not os.environ.get("PYTEST_CURRENT_TEST"):
-        _write_json_cache(INTRADAY_CACHE_PATH, payload)
+    has_live = bool(payload["limit_stats"] or payload["concepts"] or hot or sky)
+    if not has_live:
+        return {**stale_payload, "stale_hm": stale_hm} if stale_payload else {}
+    if use_cache:
+        _write_json_cache(cache_path, payload)
     return payload
 
 
@@ -311,7 +349,8 @@ def format_intraday_fuyao_block(pulse: dict[str, Any], holdings: dict[str, dict[
     """Render concise Feishu-safe Fuyao intraday ecological pulse block."""
     if not pulse:
         return ""
-    lines = ["**🛰️ 扶摇实时生态透视（封板·同花顺概念·异动催化）**"]
+    stale_tag = f" · 熔断缓存 {pulse['stale_hm']}" if pulse.get("stale_hm") else ""
+    lines = [f"**🛰️ 扶摇实时生态透视（封板·同花顺概念·异动催化{stale_tag}）**"]
     st = pulse.get("limit_stats") or {}
     if st:
         seal_pct = float(st.get("seal_rate") or 0.0) * 100.0

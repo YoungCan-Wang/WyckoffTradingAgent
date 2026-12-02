@@ -5073,3 +5073,65 @@ def test_fuyao_radar_bridge_compliance_and_all_modes() -> None:
     ev_lines = fb.format_evening_fuyao_lines(lhb)
     assert any("章盟主" in ln for ln in ev_lines) and any("74.0%" in ln for ln in ev_lines)
     assert report_card_template(title, auc_body + "\n" + pulse_md) != "red"
+
+
+def test_fuyao_intraday_stale_cache_fallback(tmp_path: Path) -> None:
+    import os
+    import time
+
+    import fuyao_radar_bridge as fb
+
+    class _EmptyFuyaoClient:
+        is_configured = True
+
+        def get_limit_up_statistics(self, date_iso: str = "") -> dict:
+            return {}
+
+        def get_limit_down_pool(self, size: int = 50) -> list[dict]:
+            return []
+
+        def get_ths_concept_catalog(self, tag: str = "cn_concept") -> list[dict]:
+            return []
+
+        def get_index_snapshots(self, thscodes: list[str]) -> list[dict]:
+            return []
+
+        def get_hot_stocks(self, period: str = "day", limit: int = 30) -> list[dict]:
+            return []
+
+        def get_skyrocket_stocks(self, period: str = "hour", limit: int = 20) -> list[dict]:
+            return []
+
+        def get_anomaly_analysis_stock(self, thscodes: list[str]) -> list[dict]:
+            return []
+
+        def get_abnormal_monitor_list(self, state: str = "current", size: int = 30) -> list[dict]:
+            return []
+
+    cache_file = tmp_path / "pulse.json"
+    stale_data = {
+        "date": "2026-12-02",
+        "limit_stats": {"seal_rate": 0.72, "limit_up_stock_count": 60, "open_stock_count": 23},
+        "limit_down_cnt": 2,
+        "concepts": [{"name": "华为昇腾", "pct": 4.2, "amt_yi": 500.0}],
+        "hot": [{"name": "华胜天成"}],
+        "skyrocket": [{"name": "拓维信息"}],
+        "anomalies": [],
+        "abnormal": {},
+    }
+    cache_file.write_text(json.dumps(stale_data, ensure_ascii=False), encoding="utf-8")
+    stale_ts = time.time() - 600.0
+    os.utime(cache_file, (stale_ts, stale_ts))
+
+    out = fb.fetch_intraday_fuyao_pulse(
+        {},
+        {},
+        date_iso="2026-12-02",
+        client=_EmptyFuyaoClient(),
+        use_cache=True,
+        cache_path=cache_file,
+    )
+    assert out.get("stale_hm")
+    md = fb.format_intraday_fuyao_block(out, {})
+    assert "熔断缓存" in md and "华为昇腾" in md
+    assert "禁止" not in md and "连板" not in md and "股吧" not in md

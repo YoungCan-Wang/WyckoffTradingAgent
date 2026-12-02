@@ -9,15 +9,19 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from pathlib import Path
 from typing import Any
 
 logger = logging.getLogger(__name__)
 
 FUYAO_BASE_URL = "https://fuyao.aicubes.cn"
+DEFAULT_CIRCUIT_PATH = Path("/tmp/wyckoff_fuyao_circuit.json")
 _USER_AGENT = "WyckoffTradingAgent/1.0"
 _INDEX_BASIS_CODES = frozenset({"IHZL.CFE", "IFZL.CFE", "ICZL.CFE", "IMZL.CFE"})
 _OK_CODES = frozenset({0, 200, None})
 _THS_SUFFIXES = (".SH", ".SZ", ".BJ", ".TI")
+_CIRCUIT_BASE_COOLDOWN_S = 180.0
+_CIRCUIT_MAX_COOLDOWN_S = 600.0
 
 
 def to_thscode(symbol: str) -> str:
@@ -65,25 +69,92 @@ class FuyaoClient:
         timeout: float = 8.0,
         batch_sleep: float = 0.15,
         base_url: str = FUYAO_BASE_URL,
+        fast_fail: bool = False,
+        max_wall_seconds: float | None = None,
+        circuit_path: Path | None = None,
     ) -> None:
         raw_key = os.environ.get("FUYAO_API_KEY", "") if api_key is None else api_key
         self.api_key = str(raw_key or "").strip()
-        self.timeout = max(float(timeout), 1.0)
+        self.timeout = max(float(timeout), 0.5)
         self.batch_sleep = max(float(batch_sleep), 0.0)
         self.base_url = base_url.rstrip("/")
+        self.fast_fail = bool(fast_fail)
+        self._deadline = (
+            (time.monotonic() + max(float(max_wall_seconds), 0.5)) if max_wall_seconds is not None else None
+        )
+        if circuit_path is not None:
+            self.circuit_path: Path | None = Path(circuit_path)
+        elif os.environ.get("PYTEST_CURRENT_TEST"):
+            self.circuit_path = None
+        else:
+            self.circuit_path = DEFAULT_CIRCUIT_PATH
 
     @property
     def is_configured(self) -> bool:
         """Return True when an API key is available."""
         return bool(self.api_key)
 
-    def _request_json(self, url: str) -> tuple[int, dict[str, Any] | None]:
+    def _load_circuit(self) -> dict[str, Any]:
+        if self.circuit_path is None or not self.circuit_path.exists():
+            return {"failures": 0, "open_until": 0.0, "trips": 0}
+        try:
+            data = json.loads(self.circuit_path.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                return {
+                    "failures": int(data.get("failures") or 0),
+                    "open_until": float(data.get("open_until") or 0.0),
+                    "trips": int(data.get("trips") or 0),
+                }
+        except Exception:
+            pass
+        return {"failures": 0, "open_until": 0.0, "trips": 0}
+
+    def _circuit_is_open(self) -> bool:
+        return time.time() < float(self._load_circuit()["open_until"])
+
+    def _record_circuit_outcome(
+        self,
+        *,
+        ok: bool = False,
+        rate_limited: bool = False,
+        transport_error: bool = False,
+    ) -> None:
+        if self.circuit_path is None:
+            return
+        state = self._load_circuit()
+        if ok:
+            if state["failures"] == 0 and state["trips"] == 0 and state["open_until"] == 0.0:
+                return
+            next_state = {"failures": 0, "open_until": 0.0, "trips": 0}
+        elif rate_limited or (transport_error and state["failures"] + 1 >= 2):
+            trips = state["trips"] + 1
+            cooldown = min(_CIRCUIT_BASE_COOLDOWN_S * (2 ** (trips - 1)), _CIRCUIT_MAX_COOLDOWN_S)
+            next_state = {"failures": 0, "open_until": time.time() + cooldown, "trips": trips}
+            logger.warning("Fuyao circuit opened cooldown=%.0fs trips=%d", cooldown, trips)
+        elif transport_error:
+            next_state = {"failures": state["failures"] + 1, "open_until": 0.0, "trips": state["trips"]}
+        else:
+            return
+        try:
+            self.circuit_path.write_text(json.dumps(next_state), encoding="utf-8")
+        except Exception:
+            pass
+
+    def _remaining_timeout(self) -> float | None:
+        if self._deadline is None:
+            return self.timeout
+        remaining = self._deadline - time.monotonic()
+        if remaining <= 0.15:
+            return None
+        return min(self.timeout, remaining)
+
+    def _request_json(self, url: str, timeout_s: float) -> tuple[int, dict[str, Any] | None]:
         req = urllib.request.Request(
             url,
             headers={"X-api-key": self.api_key, "User-Agent": _USER_AGENT},
         )
         try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+            with urllib.request.urlopen(req, timeout=timeout_s) as resp:
                 raw = resp.read().decode("utf-8", errors="ignore")
                 parsed = json.loads(raw)
                 return int(getattr(resp, "status", 200)), parsed if isinstance(parsed, dict) else None
@@ -94,20 +165,29 @@ class FuyaoClient:
             return 0, None
 
     def _get(self, path: str, params: dict[str, Any] | None = None) -> Any:
-        if not self.is_configured:
+        if not self.is_configured or self._circuit_is_open():
             return None
         clean_params = {k: v for k, v in (params or {}).items() if v is not None and v != ""}
         qs = f"?{urllib.parse.urlencode(clean_params)}" if clean_params else ""
         url = f"{self.base_url}{path}{qs}"
-        for attempt in range(2):
-            status, body = self._request_json(url)
-            if status == 0 or body is None:
+        attempts = 1 if self.fast_fail else 2
+        for attempt in range(attempts):
+            eff_timeout = self._remaining_timeout()
+            if eff_timeout is None:
+                return None
+            status, body = self._request_json(url, eff_timeout)
+            if status == 0 or body is None or status >= 500:
+                self._record_circuit_outcome(transport_error=True)
                 return None
             code = body.get("code")
-            if (status == 429 or code == 4001) and attempt == 0:
-                time.sleep(0.6)
-                continue
+            if status == 429 or code == 4001:
+                if not self.fast_fail and attempt == 0:
+                    time.sleep(0.6)
+                    continue
+                self._record_circuit_outcome(rate_limited=True)
+                return None
             if status == 200 and code in _OK_CODES:
+                self._record_circuit_outcome(ok=True)
                 return body.get("data")
             log_fn = logger.debug if code == 3002 else logger.warning
             log_fn("Fuyao API failed path=%s status=%s code=%s", path, status, code)
@@ -123,11 +203,12 @@ class FuyaoClient:
         extra_params: dict[str, Any] | None = None,
     ) -> list[dict[str, Any]]:
         norm = _normalize_thscode_list(codes)
-        if not norm:
+        if not norm or self._circuit_is_open():
             return []
         out: list[dict[str, Any]] = []
-        batches = _chunks(norm, batch_size)
-        for idx, chunk in enumerate(batches):
+        for idx, chunk in enumerate(_chunks(norm, batch_size)):
+            if self._circuit_is_open() or self._remaining_timeout() is None:
+                break
             if idx > 0 and self.batch_sleep > 0:
                 time.sleep(self.batch_sleep)
             params = dict(extra_params or {})
