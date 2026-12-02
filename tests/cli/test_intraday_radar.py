@@ -4903,3 +4903,173 @@ def test_evening_review_deep_v_rebound_clusters_and_trap_split(tmp_path) -> None
     assert "600111" not in body
     assert "禁止" not in body and "连板" not in body and "股吧" not in body
     assert report_card_template(title, body) != "red"
+
+
+class _FakeFuyaoClient:
+    is_configured = True
+
+    def get_auction_short_term_benchmark(self, date_iso: str = "") -> list[dict]:
+        return [{"thscode": "000158.SZ", "name": "示例连板基准", "auction_pct": 10.0, "tags": ["算力租赁", "AI"]}]
+
+    def get_auction_snapshot(self, thscodes: list[str], stage: str = "final") -> list[dict]:
+        return [
+            {
+                "thscode": "688981.SH",
+                "name": "示例芯片",
+                "auction_price": 39.2,
+                "auction_pct": 1.8,
+                "auction_amount": 17000000.0,
+                "auction_unmatched": 120.0,
+                "auction_yesterday_ratio_pct": 1.25,
+                "pre_close_price": 38.5,
+            }
+        ]
+
+    def get_auction_opportunities(
+        self, date_iso: str = "", thscodes: list[str] | None = None, exclude_st: bool = True, size: int = 20
+    ) -> list[dict]:
+        return [
+            {
+                "thscode": "688981.SH",
+                "name": "示例芯片",
+                "warn_type": "68713",
+                "warn_name": "竞价抢筹",
+                "bid_change_ratio": 0.022,
+                "bid_amount": 15000000.0,
+            },
+            {
+                "thscode": "002246.SZ",
+                "name": "特化连板禁止股",
+                "warn_type": "68714",
+                "warn_name": "竞价砸盘",
+                "bid_change_ratio": -0.04,
+                "bid_amount": 9000000.0,
+            },
+        ]
+
+    def get_abnormal_monitor_list(self, state: str = "current", size: int = 30) -> list[dict]:
+        return [{"thscode": "301391.SZ", "name": "严重异动样本", "monitor_label": "严重异动"}]
+
+    def get_limit_up_statistics(self, date_iso: str = "") -> dict:
+        return {
+            "seal_rate": 0.74,
+            "limit_up_stock_count": 83,
+            "open_stock_count": 29,
+            "exact_boards": [{"board_num": 6, "stock_count": 1}],
+            "page_boards": [{"board_level": "two", "promotion_rate": 0.14}],
+        }
+
+    def get_limit_down_pool(self, size: int = 50) -> list[dict]:
+        return [{"thscode": "300663.SZ"}]
+
+    def get_ths_concept_catalog(self, tag: str = "cn_concept") -> list[dict]:
+        return [
+            {"thscode": "885338.TI", "name": "融资融券"},
+            {"thscode": "885806.TI", "name": "算力概念"},
+        ]
+
+    def get_index_snapshots(self, thscodes: list[str]) -> list[dict]:
+        return [
+            {
+                "thscode": "885806.TI",
+                "last_price": 3017.0,
+                "high_price": 3030.0,
+                "low_price": 2960.0,
+                "price_change_ratio_pct": 2.8,
+                "turnover": 5.6e11,
+            }
+        ]
+
+    def get_hot_stocks(self, period: str = "day", limit: int = 30) -> list[dict]:
+        return [{"thscode": "600410.SH", "name": "华胜天成"}]
+
+    def get_skyrocket_stocks(self, period: str = "hour", limit: int = 20) -> list[dict]:
+        return [{"thscode": "002242.SZ", "name": "九阳股份"}]
+
+    def get_anomaly_analysis_stock(self, thscodes: list[str]) -> list[dict]:
+        return [
+            {
+                "thscode": "688981.SH",
+                "stock_name": "示例芯片",
+                "analysis_content": "公司原因：1、禁止盲从连板，半导体失效分析订单高增，股吧热议。",
+            }
+        ]
+
+    def get_index_futures_basis(self) -> list[dict]:
+        return [
+            {
+                "thscode": "IMZL.CFE",
+                "variety_name": "中证1000",
+                "spot_price": 6281.7,
+                "close_basis_rate": 0.79,
+                "average_close_basis": 96.2,
+            }
+        ]
+
+    def get_stock_timeline(self, thscode: str, size: int = 10) -> list[dict]:
+        return [{"title": f"{thscode}：昨日融资买入1.9亿禁止连板股吧测试", "publish_time_ms": 1796170030000}]
+
+    def get_limit_up_pool(self, date_ms: int | None = None, size: int = 100, **_: object) -> list[dict]:
+        return [
+            {
+                "thscode": "000158.SZ",
+                "ticker": "000158",
+                "name": "常山北明",
+                "is_st": False,
+                "limit_up_time": "09:25",
+                "limit_up_reason": "华为昇腾+算力",
+                "seal_money": 1.2e9,
+            }
+        ]
+
+    def get_dragon_tiger_list(self, board_type: str = "org", date_iso: str = "") -> dict:
+        if board_type == "hot_money":
+            return {"hot_money_items": [{"name": "章盟主", "buying": 1.2e8, "rows": [{"name": "兴森科技"}]}]}
+        return {
+            "stock_items": [
+                {"thscode": "000988.SZ", "name": "华工科技", "change": 0.1, "org_net_value": 1.8e8},
+                {"thscode": "301313.SZ", "name": "凡拓数创", "change": -0.05, "org_net_value": -8.0e7},
+            ]
+        }
+
+
+def test_fuyao_radar_bridge_compliance_and_all_modes() -> None:
+    import fuyao_radar_bridge as fb
+
+    from utils.feishu_report_card import report_card_template
+
+    ir = _load_radar_module()
+
+    cli = _FakeFuyaoClient()
+    holdings = {"688981.SH": {"cost": 50.0, "stop": 47.5, "mode": "ATK"}}
+    l2_map = {"688981": {"is_l2_pass": True, "rps": 65.0}}
+
+    ctx = fb.fetch_call_auction_fuyao_context(holdings, l2_map, date_iso="2026-12-02", client=cli)
+    auc_quotes = {
+        "688981.SH": {"symbol": "688981.SH", "name": "示例芯片", "open": 39.2, "prev_close": 38.5, "amount": 1.7e7}
+    }
+    title, auc_body = ir.build_call_auction_card(
+        auc_quotes, l2_map, holdings, datetime(2026, 12, 3, 9, 25, tzinfo=ir.CN_TZ), "同花顺扶摇", fuyao_ctx=ctx
+    )
+    assert "扶摇竞价风向标基准" in auc_body
+    assert "抢筹未匹+120手" in auc_body
+    assert "竞价抢筹" in auc_body and "竞价砸盘" in auc_body
+    assert "连板" not in auc_body and "禁止" not in auc_body and "股吧" not in auc_body
+
+    pulse = fb.fetch_intraday_fuyao_pulse(holdings, l2_map, date_iso="2026-12-02", client=cli, use_cache=False)
+    pulse_md = fb.format_intraday_fuyao_block(pulse, holdings)
+    assert "74.0%" in pulse_md and "算力概念" in pulse_md and "融资融券" not in pulse_md
+    assert "半导体失效分析订单高增" in pulse_md
+    assert "连板" not in pulse_md and "禁止" not in pulse_md and "股吧" not in pulse_md
+
+    pre_md = fb.fetch_premarket_fuyao_brief(holdings, ["002246.SZ"], date_iso="2026-12-02", client=cli)
+    assert "中证1000" in pre_md and "昨日融资买入" in pre_md
+    assert "连板" not in pre_md and "禁止" not in pre_md and "股吧" not in pre_md
+
+    vanes = fb.fetch_fuyao_wind_vanes("2026-12-02", client=cli)
+    assert vanes and vanes[0]["theme"] == "AI应用/软件"
+    lhb = fb.fetch_fuyao_dragon_tiger("2026-12-02", client=cli)
+    assert "301391" in lhb["sell_blacklist"]
+    ev_lines = fb.format_evening_fuyao_lines(lhb)
+    assert any("章盟主" in ln for ln in ev_lines) and any("74.0%" in ln for ln in ev_lines)
+    assert report_card_template(title, auc_body + "\n" + pulse_md) != "red"

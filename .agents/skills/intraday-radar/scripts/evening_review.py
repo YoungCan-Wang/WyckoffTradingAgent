@@ -133,11 +133,22 @@ def fetch_sina_ohlc_batch(symbols: list[str]) -> dict[str, dict[str, Any]]:
 
 
 def fetch_dragon_tiger_summary(date_ymd: str) -> dict[str, Any]:
-    """Extract institutional long-money verification & trap-sell blacklist via Tushare."""
-    empty = {"inst_buy": [], "inst_sell": [], "sell_blacklist": set()}
+    """Extract institutional & hot-money flows (Fuyao primary, Tushare fallback)."""
+    empty: dict[str, Any] = {"inst_buy": [], "inst_sell": [], "sell_blacklist": set()}
+    fuyao_lhb: dict[str, Any] = {}
+    if not os.environ.get("PYTEST_CURRENT_TEST"):
+        try:
+            from fuyao_radar_bridge import fetch_fuyao_dragon_tiger
+
+            date_iso = f"{date_ymd[:4]}-{date_ymd[4:6]}-{date_ymd[6:8]}" if len(date_ymd) == 8 else date_ymd
+            fuyao_lhb = fetch_fuyao_dragon_tiger(date_iso=date_iso)
+        except Exception:
+            fuyao_lhb = {}
+    if fuyao_lhb and (fuyao_lhb.get("inst_buy") or fuyao_lhb.get("inst_sell")):
+        return fuyao_lhb
     token = os.environ.get("TUSHARE_TOKEN", "").strip()
     if not token:
-        return empty
+        return fuyao_lhb or empty
     try:
         import tushare as ts
 
@@ -175,9 +186,14 @@ def fetch_dragon_tiger_summary(date_ymd: str) -> dict[str, Any]:
                         "inst_yi": float(v),
                     }
                 )
-        return {"inst_buy": inst_buy, "inst_sell": inst_sell, "sell_blacklist": sell_blacklist}
+        return {
+            **fuyao_lhb,
+            "inst_buy": inst_buy,
+            "inst_sell": inst_sell,
+            "sell_blacklist": sell_blacklist | set(fuyao_lhb.get("sell_blacklist") or ()),
+        }
     except Exception:
-        return empty
+        return fuyao_lhb or empty
 
 
 def fetch_rolling_5d_tape(
@@ -267,6 +283,16 @@ def _match_wind_vane_theme(hybk: str) -> tuple[str, str] | None:
 
 def fetch_sector_wind_vanes(date_ymd: str) -> list[dict[str, Any]]:
     """Detect early 1-word heavy-order wind-vanes mapped to liquid capacity themes/ETFs."""
+    if not os.environ.get("PYTEST_CURRENT_TEST"):
+        try:
+            from fuyao_radar_bridge import fetch_fuyao_wind_vanes
+
+            date_iso = f"{date_ymd[:4]}-{date_ymd[4:6]}-{date_ymd[6:8]}" if len(date_ymd) == 8 else date_ymd
+            fuyao_vanes = fetch_fuyao_wind_vanes(date_iso=date_iso)
+            if fuyao_vanes:
+                return fuyao_vanes
+        except Exception:
+            pass
     url = (
         "https://push2ex.eastmoney.com/getTopicZTPool?"
         f"ut=7eea3edcaed734bea9cbfc24409ed989&dpt=wz.ztzt&Pageindex=0&pagesize=200&sort=fbt%3Aasc&date={date_ymd}"
@@ -443,6 +469,9 @@ def _build_step1_mainline_and_inst(
         )
         lines.append(f"- 🔴 **机构逢高暗出排雷黑名单（已从观察池剔除）**：{txt}")
     lines.extend(_format_deep_v_lines(deep_v))
+    from fuyao_radar_bridge import format_evening_fuyao_lines
+
+    lines.extend(format_evening_fuyao_lines(lhb))
     return lines
 
 

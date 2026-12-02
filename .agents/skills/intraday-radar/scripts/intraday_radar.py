@@ -1543,6 +1543,7 @@ def _enrich_mainline_and_telegraph(
     daily_bars: dict[str, list[dict[str, Any]]] | None = None,
     history: list[dict[str, Any]] | None = None,
     capital: tuple[float, float | None] | None = None,
+    holdings: dict[str, dict[str, Any]] | None = None,
 ) -> None:
     try:
         from telegraph_catalysts import (
@@ -1672,6 +1673,15 @@ def _enrich_mainline_and_telegraph(
                     red_ratio=red_ratio,
                 )
             )
+            if not os.environ.get("PYTEST_CURRENT_TEST"):
+                from fuyao_radar_bridge import fetch_intraday_fuyao_pulse, format_intraday_fuyao_block
+
+                fuyao_md = format_intraday_fuyao_block(
+                    fetch_intraday_fuyao_pulse(holdings or {}, l2_map, date_iso=now_dt.date().isoformat()),
+                    holdings or {},
+                )
+                if fuyao_md:
+                    buckets["mainlines"].append(fuyao_md)
     except Exception as exc:
         print(f"[WARN] Mainline/telegraph enrichment failed: {exc}", file=sys.stderr)
         buckets["warnings"].append(f"⚠️ **主线/电报扩展模块异常：{exc}**")
@@ -1875,6 +1885,7 @@ def analyze_snapshot_diff(
         daily_bars=bars_map,
         history=valid_history,
         capital=capital,
+        holdings=holdings,
     )
     if coverage_ok and abs(d_red) >= 400 and _check_cooldown(cooldowns, "L2:breadth", ts):
         buckets["l2_events"].insert(
@@ -2314,6 +2325,7 @@ def build_call_auction_card(
     holdings: dict[str, dict[str, Any]],
     now_dt: datetime,
     source_label: str,
+    fuyao_ctx: dict[str, Any] | None = None,
 ) -> tuple[str, str]:
     """Format the 09:25 Call-Auction Mainline Radar card when TickFlow index hasn't rolled over."""
     from telegraph_catalysts import summarize_call_auction_mainlines
@@ -2365,6 +2377,10 @@ def build_call_auction_card(
                 )
         if h_prev:
             secs.append("**🛡️ 持仓竞价开盘预览**\n" + "\n".join(h_prev))
+    if fuyao_ctx:
+        from fuyao_radar_bridge import format_call_auction_fuyao_sections
+
+        secs.extend(format_call_auction_fuyao_sections(fuyao_ctx, holdings, l2_map))
     secs.append("⚠️ 竞价仅供参考，严禁 09:25~09:45 盲追高开票，静待 09:30 开盘定盘与 09:45 30m 势能确认。")
     return title, "\n\n".join(secs)
 
@@ -2427,8 +2443,33 @@ def run_once(args: argparse.Namespace) -> None:
             )
             return
         auc_quotes, auc_src = _fetch_call_auction_quotes(l2_map, today_str)
+        fuyao_ctx: dict[str, Any] = {}
+        try:
+            from fuyao_radar_bridge import fetch_call_auction_fuyao_context
+
+            fuyao_ctx = fetch_call_auction_fuyao_context(
+                holdings, l2_map, date_iso=today_str, stage="live" if now_bjt.minute < 25 else "final"
+            )
+        except Exception:
+            fuyao_ctx = {}
+        if not auc_quotes and fuyao_ctx.get("snapshots"):
+            auc_quotes = {
+                str(s["thscode"]): {
+                    "symbol": str(s["thscode"]),
+                    "name": str(s.get("name") or s["thscode"]),
+                    "open": float(s.get("auction_price") or s.get("open_price") or 0.0),
+                    "prev_close": float(s.get("pre_close_price") or 0.0),
+                    "last_price": float(s.get("auction_price") or s.get("open_price") or 0.0),
+                    "amount": float(s.get("auction_amount") or 0.0),
+                }
+                for s in fuyao_ctx["snapshots"]
+                if s.get("thscode")
+            }
+            auc_src = "同花顺扶摇"
         if auc_quotes:
-            auc_title, auc_body = build_call_auction_card(auc_quotes, l2_map, holdings, now_bjt, auc_src)
+            auc_title, auc_body = build_call_auction_card(
+                auc_quotes, l2_map, holdings, now_bjt, auc_src, fuyao_ctx=fuyao_ctx
+            )
             open_id = "" if args.dry_run else resolve_lark_open_id(args.user_id)
             auc_msg = send_feishu_tiered_alert(
                 auc_title, auc_body, level="L1", user_open_id=open_id, dry_run=args.dry_run

@@ -469,7 +469,11 @@ def detect_policy_bazooka_alerts(
         return []
     cur_ts = now_ts if now_ts is not None else datetime.now(CN_TZ).timestamp()
     cutoff = cur_ts - window_minutes * 60
-    fetched = list(raw_items) if raw_items is not None else (fetch_sina_telegraph(pages=1) + fetch_wscn_telegraph())
+    fetched = (
+        list(raw_items)
+        if raw_items is not None
+        else (fetch_sina_telegraph(pages=1) + fetch_wscn_telegraph() + fetch_fuyao_telegraph())
+    )
     fetched.sort(key=lambda x: -float(x.get("ts") or 0.0))
     out: list[tuple[str, dict[str, Any]]] = []
     for item in fetched:
@@ -557,6 +561,35 @@ def fetch_wscn_telegraph(timeout: float = 4.0) -> list[dict[str, Any]]:
     except Exception as exc:
         print(f"[WARN] WSCN telegraph fetch failed: {exc}", file=sys.stderr)
         return []
+    return items
+
+
+def fetch_fuyao_telegraph(timeout: float = 4.0) -> list[dict[str, Any]]:
+    """Fetch THS Fuyao 7x24 A-share news flashes when `FUYAO_API_KEY` is configured."""
+    if os.environ.get("PYTEST_CURRENT_TEST"):
+        return []
+    try:
+        from integrations.fuyao_client import FuyaoClient
+
+        cli = FuyaoClient(timeout=timeout)
+        if not cli.is_configured:
+            return []
+        rows = cli.get_news_flash(tag_id=21103, seq="0")
+    except Exception:
+        return []
+    items: list[dict[str, Any]] = []
+    for entry in rows:
+        ts_ms = float(entry.get("create_time_ms") or 0.0)
+        if ts_ms <= 0:
+            continue
+        ts = ts_ms / 1000.0
+        dt = datetime.fromtimestamp(ts, tz=CN_TZ)
+        title = _clean_text(str(entry.get("title") or ""))
+        summary = _clean_text(str(entry.get("summary") or ""))
+        txt = f"【{title}】{summary}" if title and title not in summary else (summary or title)
+        txt = txt.replace("连板", "连涨").replace("禁止", "严禁").replace("股吧", "社区")
+        if txt:
+            items.append({"id": f"fuyao_{entry.get('id')}", "ts": ts, "hm": dt.strftime("%H:%M"), "text": txt})
     return items
 
 
@@ -702,7 +735,11 @@ def scan_live_telegraph_catalysts(
     eff_hm = now_hm or datetime.fromtimestamp(cur_ts, tz=CN_TZ).strftime("%H:%M")
     eff_red_ratio = red_ratio if red_ratio is not None else _estimate_red_ratio(curr_quotes or {})
     cutoff = since_ts if (since_ts and since_ts > 0) else (cur_ts - window_minutes * 60)
-    fetched = list(raw_items) if raw_items is not None else (fetch_sina_telegraph(pages=pages) + fetch_wscn_telegraph())
+    fetched = (
+        list(raw_items)
+        if raw_items is not None
+        else (fetch_sina_telegraph(pages=pages) + fetch_wscn_telegraph() + fetch_fuyao_telegraph())
+    )
     fetched.sort(key=lambda x: -float(x.get("ts") or 0.0))
     seen_snippets: set[str] = set()
     lines: list[str] = []
