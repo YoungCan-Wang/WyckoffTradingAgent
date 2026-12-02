@@ -373,3 +373,71 @@ def test_pending_no_open_stop_sell_blocks_same_code_repropose() -> None:
     )
     assert day2.fills == []
     assert day2.new_plans == []
+
+
+def test_buy_day_stop_breach_plans_first_sellable_open() -> None:
+    """买入当日收盘跌破止损，必须写下夜卖单，次日开盘（T+1 可卖）兑现。
+
+    若要求 buy_dt < as_of 才写止损计划，买入日收盘破位会空窗：次日开盘可卖却无单，
+    若次日收盘又站回止损上方，纸面仓会永远漏卖。
+    """
+    t0, t1 = date(2026, 12, 1), date(2026, 12, 2)
+    book = ShadowBook(
+        cash=50_000.0,
+        positions={
+            "600519": ShadowPosition(
+                code="600519",
+                name="茅台",
+                shares=100,
+                sellable_shares=0,
+                avg_cost=100.0,
+                buy_dt=t0,
+                last_mark=90.0,
+                stop_loss=95.0,
+            )
+        },
+    )
+    buy_day_bars = {
+        "600519": pd.DataFrame(
+            {
+                "date": [t0],
+                "open": [100.0],
+                "high": [101.0],
+                "low": [89.0],
+                "close": [90.0],
+            }
+        )
+    }
+    day0 = run_shadow_session(book, [], [], buy_day_bars, t0, account_id="USER_SHADOW:test", allow_new_buys=False)
+    assert len(day0.new_plans) == 1
+    stop_plan = day0.new_plans[0]
+    assert stop_plan.action == "sell"
+    assert stop_plan.shares_hint == 100
+    assert stop_plan.signal_date == t0
+
+    # 次日开盘仍可卖；即便收盘回到止损上方，也应按计划在开盘兑现。
+    next_day_bars = {
+        "600519": pd.DataFrame(
+            {
+                "date": [t0, t1],
+                "open": [100.0, 92.0],
+                "high": [101.0, 101.0],
+                "low": [89.0, 91.0],
+                "close": [90.0, 100.0],
+            }
+        )
+    }
+    day1 = run_shadow_session(
+        day0.book,
+        [stop_plan],
+        [],
+        next_day_bars,
+        t1,
+        account_id="USER_SHADOW:test",
+        allow_new_buys=False,
+    )
+    filled = [plan for plan in day1.fills if plan.status == "filled"]
+    assert len(filled) == 1
+    assert filled[0].action == "sell"
+    assert filled[0].entry_price == 92.0
+    assert "600519" not in day1.book.positions
