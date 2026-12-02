@@ -23,5 +23,20 @@ def main() -> int:
     return run_daily_job(parse_args())
 
 
+def _exit_cli(code: int) -> None:
+    import os
+    import sys
+    import threading
+
+    logging.shutdown()
+    sys.stdout.flush()
+    sys.stderr.flush()
+    # Prevent dangling HTTP/2 keep-alive or timed-out ThreadPoolExecutor workers from blocking Py_FinalizeEx forever.
+    watchdog = threading.Timer(10.0, os._exit, args=(code,))
+    watchdog.daemon = True
+    watchdog.start()
+    raise SystemExit(code)
+
+
 if __name__ == "__main__":
-    raise SystemExit(main())
+    _exit_cli(main())

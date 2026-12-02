@@ -21,6 +21,7 @@ permissions:
 jobs:
   run:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     env:
       PYTHONUNBUFFERED: "1"
       WYCKOFF_WRITE_CONTEXT: "server_job"
@@ -73,6 +74,9 @@ jobs:
       SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
       SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
       SUPABASE_USER_ID: ${{ secrets.SUPABASE_USER_ID }}
+      # 私人实盘持仓诊断与 Step4 AI 调仓/卖点工单默认关闭（Exit Attribution 实测卖点胜率极低）；
+      # 代码与参数保留，需恢复时将 vars.DAILY_JOB_SKIP_STEP4 设为 0 即可。
+      DAILY_JOB_SKIP_STEP4: ${{ vars.DAILY_JOB_SKIP_STEP4 || '1' }}
       # 影子账本（paper ledger）：shadow_* 五张表与 seed 账户已建好，开启记账。
       # 只写 USER_SHADOW:*（写入侧有前缀硬断言），挂在 Step4 之后且异常被吞，不影响实盘。
       # 需要停掉时把 vars.SHADOW_LEDGER_ENABLED 设为 0，不必改 workflow。
