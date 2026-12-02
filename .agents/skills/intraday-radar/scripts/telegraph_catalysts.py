@@ -58,9 +58,38 @@ DIVIDEND_GIANTS_BASKET: tuple[tuple[str, str], ...] = (
 )
 
 
+def is_60d_overhead_stop(meta: dict[str, Any] | None) -> bool:
+    """Return True when a Layer 5 stop_loss only reflects 60d overhead tracking drawdown, not true breakdown/distribution."""
+    if not meta or str(meta.get("risk_signal") or "").strip() != "stop_loss":
+        return False
+    reason = str(meta.get("risk_reason") or meta.get("reason") or "")
+    if "破位防守" in reason or "吸筹底线" in reason:
+        return False
+    stage = str(meta.get("stage") or "")
+    return (
+        "已脱离底部" in reason or "主升趋势破位" in reason or (stage.startswith("未入候选池") and "共振不足" in reason)
+    )
+
+
+def format_overhead_supply_tag(meta: dict[str, Any] | None, last_price: float = 0.0) -> str:
+    """Neutral supply-pressure badge for released 60d-overhead symbols (never emits banned words)."""
+    if not is_60d_overhead_stop(meta):
+        return ""
+    reason = str((meta or {}).get("risk_reason") or (meta or {}).get("reason") or "")
+    m = re.search(r"参考价=([0-9]+(?:\.[0-9]+)?)", reason)
+    if m:
+        ref_px = float(m.group(1))
+        if ref_px > 0 and last_price > 0 and ref_px > last_price:
+            gap_pct = (ref_px / last_price - 1.0) * 100.0
+            return f"📏压制位{ref_px:.2f}(+{gap_pct:.0f}%)"
+        if ref_px > 0:
+            return f"📏前高压制{ref_px:.2f}"
+    return "📏距60日高>10%"
+
+
 def is_risk_blocked(meta: dict[str, Any] | None) -> bool:
-    """Block symbols flagged by Layer 5 exit signals or upstream cascade risk stage."""
-    if not meta:
+    """Block symbols flagged by true distribution/breakdown signals, releasing 60d-overhead stop_loss to neutral tags."""
+    if not meta or is_60d_overhead_stop(meta):
         return False
     return str(meta.get("stage") or "") == "风控拦截" or bool(str(meta.get("risk_signal") or "").strip())
 
@@ -73,8 +102,8 @@ def format_risk_block_reason(meta: dict[str, Any] | None) -> str:
     if sig in ("distribution_warning", "upthrust_warning"):
         return "高位派发/上冲回落预警"
     reason = str((meta or {}).get("risk_reason") or (meta or {}).get("reason") or "")
-    if "已脱离底部" in reason or "主升趋势破位" in reason:
-        return "距60日套牢前高仍深>10%（历史实证负超额拦截）"
+    if "破位防守" in reason or "吸筹底线" in reason:
+        return "跌破底部吸筹底线风控拦截"
     return "结构破位风控拦截"
 
 
@@ -608,6 +637,8 @@ def _rank_wyckoff_picks(
         if ftag and not ftag.startswith("⚠️"):
             parts.append(ftag)
         parts.append(ch_str)
+        if oh_tag := format_overhead_supply_tag(meta, float(q.get("last_price") or q.get("last") or 0.0)):
+            parts.append(oh_tag)
         if red_ratio is not None and red_ratio < 0.45 and pct >= 2.0:
             parts.append("⚠️弱市禁追")
         scored.append((score, f"`{code6}` {meta.get('name', '')}({'·'.join(parts)})"))
@@ -1755,9 +1786,11 @@ def _pick_strike_equities(
         )
         size_txt = format_order_sizing_plan(sym, buy_lo, buy_hi, stop_px, capital, tier="CORE_STOCK")
         size_part = f" | {size_txt}" if size_txt else ""
+        oh_tag = format_overhead_supply_tag(meta, last)
+        oh_part = f" | {oh_tag}" if oh_tag else ""
         line = (
             f"- **[{tag}] `{sym}` {nm}** [{sec}]：现价 **{last:.2f} ({pct:+.2f}%)** | VWAP **{vwap:.2f}({vd:+.2f}%)** | "
-            f"{zone_txt} | 额 {amt_yi:.1f}亿 | 🛑-{stop_pct:g}%止损 **{stop_px:.2f}** | 🛡️+4%保本 **{last * 1.04:.2f}**{size_part}"
+            f"{zone_txt} | 额 {amt_yi:.1f}亿 | 🛑-{stop_pct:g}%止损 **{stop_px:.2f}** | 🛡️+4%保本 **{last * 1.04:.2f}**{oh_part}{size_part}"
         )
         rank_key = (
             int(is_3d),
@@ -2401,7 +2434,8 @@ def summarize_zero_bias_l2_leaders(
             + min(amt_yi, 10.0) * 2.0
         )
         v_dev = (last / vwap - 1.0) * 100.0
-        f_tag = f" [{meta['funnel_tag']}]" if meta.get("funnel_tag") else ""
+        oh_tag = format_overhead_supply_tag(meta, last)
+        f_tag = (f" [{meta['funnel_tag']}]" if meta.get("funnel_tag") else "") + (f" {oh_tag}" if oh_tag else "")
         ch_lbl = chans_s or ("前夜pre_breakout" if meta.get("shadow_lane") == "pre_breakout" else "")
         scored.append(
             (

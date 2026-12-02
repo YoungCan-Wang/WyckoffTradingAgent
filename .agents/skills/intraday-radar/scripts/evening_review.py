@@ -38,6 +38,7 @@ from telegraph_catalysts import (  # noqa: E402
     board_limit_scale,
     board_stop_pct,
     format_order_sizing_plan,
+    format_overhead_supply_tag,
     is_intraday_chip_healthy,
     parse_capital_spec,
     rank_deduplicated_theme_etfs,
@@ -615,10 +616,12 @@ def _pick_step4_chip_base_stocks(
         base_lbl = meta.get("funnel_tag") or ("🔥L2+L3底座" if tier == 2 else "🧱L2底座")
         tag = f"{'⭐自选·' if code6 in watch_set else ''}{base_lbl}·{chans}·RPS{rps_v:.0f}"
         vane_badge = " 🌡️风向标共振" if theme_hit else ""
+        oh_tag = format_overhead_supply_tag(meta, last)
+        oh_badge = f" {oh_tag}" if oh_tag else ""
         stock_rows.append(
             (
                 (tier, int(code6 in watch_set), int(theme_hit), m["amt_yi"]),
-                f"- 🅱️ **[{tag}] `{sym}` {meta.get('name') or m['name']}**{vane_badge}（收 `{last:.2f}/{m['pct']:+.2f}%` 额{m['amt_yi']:.1f}亿）："
+                f"- 🅱️ **[{tag}] `{sym}` {meta.get('name') or m['name']}**{vane_badge}{oh_badge}（收 `{last:.2f}/{m['pct']:+.2f}%` 额{m['amt_yi']:.1f}亿）："
                 f"禁追高开>2.5%，建议买入区间 **`{buy_lo:.2f}~{buy_hi:.2f}`** | 🛑-{stop_pct:g}%止损 **{stop_px:.2f}**"
                 + (f" | {sz}" if sz else ""),
             )

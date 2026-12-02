@@ -4690,15 +4690,31 @@ def test_ws_daemon_latest_trace_signature_detects_new_trace(tmp_path) -> None:
     assert sig2 != sig1
 
 
-def test_is_risk_blocked_unified_and_formats_60d_overhead_reason() -> None:
+def test_is_risk_blocked_unified_and_releases_60d_overhead_with_tag() -> None:
     radar = _load_radar_module()
     spec = importlib.util.spec_from_file_location("telegraph_catalysts", SCRIPT_PATH.parent / "telegraph_catalysts.py")
     assert spec and spec.loader
     tc = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(tc)
 
+    # Bare risk stage / stop_loss / breakdown / distribution remain fail-closed blocked.
     assert radar.is_risk_blocked({"stage": "风控拦截"}) is True
     assert tc.is_risk_blocked({"risk_signal": "stop_loss"}) is True
+    assert (
+        tc.is_risk_blocked(
+            {"stage": "风控拦截", "risk_signal": "stop_loss", "reason": "破位防守(跌破 Accum_C 吸筹底线)"}
+        )
+        is True
+    )
+    assert (
+        tc.format_risk_block_reason(
+            {"stage": "风控拦截", "risk_signal": "stop_loss", "reason": "破位防守(跌破 Accum_C 吸筹底线)"}
+        )
+        == "跌破底部吸筹底线风控拦截"
+    )
+    assert tc.format_risk_block_reason({"risk_signal": "distribution_warning"}) == "高位派发/上冲回落预警"
+    assert tc.format_risk_block_reason({"risk_signal": "upthrust_warning"}) == "高位派发/上冲回落预警"
+    assert tc.format_risk_block_reason({"stage": "风控拦截", "risk_signal": "stop_loss"}) == "结构破位风控拦截"
     assert tc.is_risk_blocked({"stage": "买点未确认", "risk_signal": ""}) is False
 
     parsed = radar._parse_trace_symbols(
@@ -4714,6 +4730,27 @@ def test_is_risk_blocked_unified_and_formats_60d_overhead_reason() -> None:
                     "risk_signal": "stop_loss",
                     "reason": "触发结构止损 | 参考价=25.95 | 已脱离底部，触发利润保护(动态跟踪止损)(深度破位)",
                 },
+                "603296": {
+                    "name": "华勤技术",
+                    "sector": "元器件",
+                    "rps_fast": 64.8,
+                    "l2_eligible": True,
+                    "l3_eligible": True,
+                    "l2_channels": ["地量蓄势"],
+                    "stage": "风控拦截",
+                    "risk_signal": "stop_loss",
+                    "reason": "主升趋势破位(跌破MA50或高位回撤)(深度破位)",
+                },
+                "603011": {
+                    "name": "合锻智能",
+                    "sector": "专用机械",
+                    "rps_fast": 2.6,
+                    "l2_eligible": True,
+                    "l3_eligible": False,
+                    "stage": "未入候选池[题材共振不足]",
+                    "risk_signal": "stop_loss",
+                    "reason": "题材/行业共振不足（专用机械）",
+                },
                 "002028": {
                     "name": "干净标的",
                     "sector": "电气设备",
@@ -4728,19 +4765,49 @@ def test_is_risk_blocked_unified_and_formats_60d_overhead_reason() -> None:
         },
         springboards=set(),
     )
-    assert radar.is_risk_blocked(parsed["300579"]) is True
-    assert "已脱离底部" in parsed["300579"]["risk_reason"]
-    assert tc.format_risk_block_reason(parsed["300579"]) == "距60日套牢前高仍深>10%（历史实证负超额拦截）"
-    assert (
-        tc.format_risk_block_reason(
-            {"stage": "风控拦截", "risk_signal": "stop_loss", "reason": "主升趋势破位(跌破MA50或高位回撤)"}
-        )
-        == "距60日套牢前高仍深>10%（历史实证负超额拦截）"
-    )
-    assert tc.format_risk_block_reason({"risk_signal": "distribution_warning"}) == "高位派发/上冲回落预警"
-    assert tc.format_risk_block_reason({"risk_signal": "upthrust_warning"}) == "高位派发/上冲回落预警"
-    assert tc.format_risk_block_reason({"stage": "风控拦截", "risk_signal": "stop_loss"}) == "结构破位风控拦截"
+    assert tc.is_60d_overhead_stop(parsed["300579"]) is True
+    assert radar.is_risk_blocked(parsed["300579"]) is False
+    assert tc.format_risk_block_reason(parsed["300579"]) == ""
+    assert tc.format_overhead_supply_tag(parsed["300579"], 24.0) == "📏压制位25.95(+8%)"
+    assert tc.format_overhead_supply_tag(parsed["300579"]) == "📏前高压制25.95"
+    assert tc.is_60d_overhead_stop(parsed["603296"]) is True
+    assert tc.format_overhead_supply_tag(parsed["603296"], 70.0) == "📏距60日高>10%"
+    assert tc.is_60d_overhead_stop(parsed["603011"]) is True
+    assert radar.is_risk_blocked(parsed["603011"]) is False
     assert tc.format_risk_block_reason(parsed["002028"]) == ""
+
+    # Released 60d-overhead L2+L3 stocks enter chip-base pool & evening plan with neutral supply badge.
+    merged = radar._merge_multi_day_l2_maps([dict(parsed), dict(parsed)])
+    assert tc.wyckoff_chip_base_tier(merged["603296"]) == 2
+    assert merged["603296"]["funnel_tag"] == "🔥2日L2+L3连入"
+    merged["300579"]["rps"] = 65.0
+    er_spec = importlib.util.spec_from_file_location("evening_review", SCRIPT_PATH.parent / "evening_review.py")
+    assert er_spec and er_spec.loader
+    er = importlib.util.module_from_spec(er_spec)
+    er_spec.loader.exec_module(er)
+    plan_lines = er._pick_step4_chip_base_stocks(
+        quotes={
+            "300579.SZ": {
+                "symbol": "300579.SZ",
+                "name": "数字认证",
+                "last_price": 24.0,
+                "prev_close": 23.0,
+                "open": 23.1,
+                "high": 24.1,
+                "low": 23.0,
+                "volume": 2.0e7,
+                "amount": 4.8e8,
+            }
+        },
+        holdings={},
+        l2_map=merged,
+        watch_symbols=[],
+        sell_blacklist=set(),
+        capital=(38706.0, 10000.0),
+        vane_themes=set(),
+        active_sectors={"软件服务"},
+    )
+    assert any("300579.SZ" in ln and "📏压制位25.95(+8%)" in ln for ln in plan_lines)
 
 
 def test_evening_review_deep_v_rebound_clusters_and_trap_split(tmp_path) -> None:
