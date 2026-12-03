@@ -7,6 +7,7 @@ import { settingsRoutes } from './routes/settings'
 import { shadowLedgerRoutes } from './routes/shadow-ledger'
 import { workerChatRoutes } from './routes/worker-chat'
 import { handleAgentRunQueue } from './services/agent-run-queue'
+import { handleScheduledWorkflows } from './services/workflow-scheduler'
 import type { AgentRunMessage } from './services/agent-run'
 import type { Env } from './app'
 import { missingWorkerRuntimeSecrets } from './services/runtime-readiness'
@@ -27,4 +28,7 @@ app.route('/api/remote', remoteRoutes)
 export default {
   fetch: app.fetch,
   queue: (batch, env) => handleAgentRunQueue(batch, env),
+  scheduled: async (controller, env) => {
+    await handleScheduledWorkflows(controller, env)
+  },
 } satisfies ExportedHandler<Env, AgentRunMessage>

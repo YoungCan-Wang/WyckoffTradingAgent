@@ -159,6 +159,7 @@ def test_weekly_reflection_gate_reads_trigger_cron_not_wall_clock():
     assert 'cron: "30 15 * * 1-4"' in workflow
     assert 'cron: "30 15 * * 5"' in workflow
     assert "TRIGGER_CRON: ${{ github.event.schedule }}" in workflow
+    assert "RUN_WEEKLY_INPUT: ${{ github.event.inputs.run_weekly_reflection || 'auto' }}" in workflow
     assert '[ "${TRIGGER_CRON}" = "30 15 * * 5" ]' in workflow
     assert workflow.count("if: steps.reflection_policy.outputs.run == 'true'") == 3
 

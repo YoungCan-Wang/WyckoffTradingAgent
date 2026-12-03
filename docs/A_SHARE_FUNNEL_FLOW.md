@@ -3,7 +3,7 @@
 > 本文描述 A 股 Wyckoff 主漏斗从 GitHub Actions 触发到 Supabase 写库、跨日反馈闭环的完整执行链路。
 > **实盘操作口径**见 [`OPERATOR_PLAYBOOK.md`](OPERATOR_PLAYBOOK.md)。策略逻辑见 [`../README_STRATEGY.md`](../README_STRATEGY.md)，架构见 [`ARCHITECTURE.md`](ARCHITECTURE.md)。
 
-**主入口**：`.github/workflows/wyckoff_funnel.yml` → `scripts/daily_job.py`（周日到周四 **17:17** 北京时间；周日正常为周一实盘准备候选，仅在次日不是 A 股交易日时跳过）
+**主入口**：Cloudflare Worker (`wyckoff-api` `scheduled()`) → `.github/workflows/wyckoff_funnel.yml` (`workflow_dispatch`, `backstop=true`) → `scripts/daily_job.py`（周日到周四 **17:17** 北京时间准点发车；周日正常为周一实盘准备候选，仅在次日不是 A 股交易日或当日结果已完整落库时跳过）
 
 ---
 
@@ -12,12 +12,12 @@
 ```mermaid
 flowchart TB
     subgraph UPSTREAM["⬆️ 上游（漏斗运行前已存在）"]
-        U1["GitHub Actions 触发<br/>wyckoff_funnel.yml<br/>周日到周四 17:17 北京<br/>周日为周一实盘准备候选"]
+        U1["Cloudflare Worker 准点触发<br/>wyckoff_funnel.yml (workflow_dispatch)<br/>周日到周四 17:17 北京"]
         U2["环境变量 / Secrets<br/>TICKFLOW / TUSHARE / LLM / Supabase / IM"]
         U3["本地元数据<br/>行业映射 / 概念映射 / 股票池"]
         U4["前日反馈闭环<br/>signal_health_daily<br/>signal_registry"]
-        U5["前日盘前风控<br/>Codex Automation → workflow_dispatch<br/>premarket_risk → market_signal_daily"]
-        U8["当日 16:05 净值快照<br/>nav_snapshot → daily_nav<br/>含账本/逐只当日盈亏"]
+        U5["当日盘前风控 (08:20)<br/>Cloudflare Worker → workflow_dispatch<br/>premarket_risk → market_signal_daily"]
+        U8["账户净值快照 (按需手动)<br/>nav_snapshot → daily_nav<br/>随私人 Step4 停用已暂停自动定时"]
         U6["前日漏斗产出<br/>signal_pending 待确认信号"]
         U7["外部观察名单<br/>profile / env / symbols_file"]
     end
@@ -116,13 +116,13 @@ flowchart TD
 
 | 阶段 | 入口 | 核心模块 |
 |------|------|----------|
-| 调度 | `wyckoff_funnel.yml` | GitHub Actions |
+| 调度 | `web/apps/api/wrangler.toml` → `wyckoff_funnel.yml` | Cloudflare Worker Cron Trigger 准点调用 GitHub Actions `workflow_dispatch`（带 `--backstop` 幂等保护） |
 | 编排 | `scripts/daily_job.py` | 主流程 |
 | Step2 | `workflows/wyckoff_funnel.py` | `core/wyckoff_engine.py` |
 | Step2.6 | `integrations/recommendation_payload.py` | `recommendation_tracking` 写库；`initial_price` 为该行入选日收盘（事件价） |
 | Step3 | `workflows/step3_batch_report.py` | `tools/report_builder.py` |
 | Step4 | `workflows/step4_rebalancer.py` | `core/holding_diagnostic.py` / `core/wyckoff_engine.py`；生产 `wyckoff_funnel.yml` 默认注入 `DAILY_JOB_SKIP_STEP4=1` 跳过私人持仓诊断与 OMS 工单（可通过 `vars.DAILY_JOB_SKIP_STEP4=0` 或 `step4_from_supabase.yml` 手动启用） |
-| 净值快照 | `scripts/nav_snapshot_job.py` | `workflows/nav_snapshot.py`；16:05 写总额与当日盈亏，不改持仓。目标组合与 Step4 相同：优先 `MY_PORTFOLIO_ID`/`PORTFOLIO_ID`，否则 `USER_LIVE:<SUPABASE_USER_ID>`（裸 `USER_LIVE` 仅本地兜底） |
+| 净值快照 | `scripts/nav_snapshot_job.py` | `workflows/nav_snapshot.py`；随私人 Step4 停用已暂停自动定时，保留 `workflow_dispatch` 按需手动写 `USER_LIVE:<SUPABASE_USER_ID>` 净值 |
 | 影子账本 | `workflows/shadow_ledger_job.py` | `core/shadow_ledger.py`；只写 `shadow_*`，失败不阻断漏斗 |
 
 **影子账本启用步骤**（默认关，`SHADOW_LEDGER_ENABLED=0`）：

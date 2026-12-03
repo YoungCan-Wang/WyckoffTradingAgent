@@ -38,6 +38,10 @@ export type Env = {
   LLM_USAGE_ANALYTICS?: AnalyticsEngineDataset
   AGENT_LANE_DAILY_LIMIT_PER_USER?: string
   AGENT_LANE_MIN_INTERVAL_MS?: string
+  GH_ACTIONS_DISPATCH_TOKEN?: string
+  GH_ACTIONS_REPO?: string
+  GH_ACTIONS_REF?: string
+  GH_WORKFLOW_SCHEDULER_DISABLED?: string
 }
 
 export type RuntimeReadinessCheck = (env: Env) => string[]

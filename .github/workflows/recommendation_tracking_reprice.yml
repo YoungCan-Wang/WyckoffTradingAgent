@@ -1,9 +1,9 @@
 name: Wyckoff Pattern Replay Reprice
 
 on:
-  schedule:
-    # 北京时间周一到周五 23:00，GitHub Actions 使用 UTC。
-    - cron: "0 15 * * 1-5"
+  # 定时触发已迁至 Cloudflare Worker (wyckoff-api scheduled: 0 15 * * MON-FRI = 北京周一至周五 23:00)。
+  # schedule:
+  #   - cron: "0 15 * * 1-5"
   workflow_dispatch:
 
 concurrency:

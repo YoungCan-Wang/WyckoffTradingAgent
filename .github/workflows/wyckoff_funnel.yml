@@ -1,14 +1,20 @@
 name: Wyckoff Funnel
 
 on:
-  schedule:
-    # 北京时间周日到周四 17:17（UTC 9:17），为下一交易日做盘后准备。
-    - cron: '17 9 * * 0-4'
+  # 定时触发已迁至 Cloudflare Worker (wyckoff-api scheduled: 17 9 * * SUN-THU = 北京周日到周四 17:17)，
+  # 规避 GitHub 公开仓 schedule 队列动辄 20h+ 晚点。
+  # schedule:
+  #   - cron: '17 9 * * 0-4'
   workflow_dispatch:
     inputs:
       end_calendar_day:
         description: "可选：回放目标自然日，例如 2026-05-26"
         required: false
+        type: string
+      backstop:
+        description: "可选：true 时若目标交易日漏斗已完整落库则跳过（Worker 定时派发使用）"
+        required: false
+        default: "false"
         type: string
 
 concurrency:
@@ -184,9 +190,11 @@ jobs:
         run: mkdir -p logs artifacts
 
       - name: Run daily job
+        env:
+          BACKSTOP: ${{ (github.event_name == 'schedule' || github.event.inputs.backstop == 'true') && '--backstop' || '' }}
         run: |
           set -o pipefail
-          python -u scripts/daily_job.py --logs ${{ github.workspace }}/logs/daily_job.log \
+          python -u scripts/daily_job.py --logs ${{ github.workspace }}/logs/daily_job.log $BACKSTOP \
             2>&1 | tee -a ${{ github.workspace }}/logs/daily_job.console.log
 
       - name: Upload artifacts

@@ -502,3 +502,35 @@ def load_policy_shadow_runs(days: int = 30, limit: int = 1000, market: str = "cn
     finally:
         if client is not None:
             _close(client)
+
+
+def count_daily_observation_completion(trade_date: str, market: str = "cn") -> tuple[int, int] | None:
+    """Return (any_row_flag, graded_row_flag) for trade_date, or None when unavailable."""
+    if not _configured():
+        return None
+    client = None
+    try:
+        client = _admin()
+        any_rows = (
+            client.table(TABLE_SIGNAL_OBSERVATIONS)
+            .select("code")
+            .eq("market", market)
+            .eq("trade_date", str(trade_date).strip())
+            .limit(1)
+            .execute()
+        )
+        if not (any_rows.data or []):
+            return (0, 0)
+        graded_rows = (
+            client.table(TABLE_SIGNAL_OBSERVATIONS)
+            .select("code")
+            .eq("market", market)
+            .eq("trade_date", str(trade_date).strip())
+            .not_.is_("springboard_grade", "null")
+            .limit(1)
+            .execute()
+        )
+        return (1, 1 if (graded_rows.data or []) else 0)
+    finally:
+        if client is not None:
+            _close(client)
