@@ -125,7 +125,7 @@ def test_load_step3_fuyao_context_propagates_replay_and_soft_fails(monkeypatch):
     window = SimpleNamespace(end_trade_date=date(2026, 10, 12))
     captured: dict[str, object] = {}
 
-    monkeypatch.setenv("HITHINK_FINANCE_API_KEY", "test-key")
+    monkeypatch.setenv("FUYAO_API_KEY", "test-key")
     monkeypatch.setenv("END_CALENDAR_DAY", "2026-10-12")
 
     def _fake_fetch(codes, *, trade_date, historical_replay=False, **_kw):

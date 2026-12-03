@@ -968,7 +968,7 @@ tickflow                                        （1 分钟盘中数据，供个
 
 日线行情通过统一仓库层 `integrations/stock_hist_repository.py` 直接从数据源拉取（TickFlow 优先，降级 tushare/akshare/baostock）。
 
-`integrations/rag_veto.py` — 新闻否决层：优先读取 AkShare/东方财富个股新闻；当东财返回空或拉取异常且配置了 `HITHINK_FINANCE_API_KEY` 时，自动回退同花顺扶摇个股分时新闻（`/api/news/stock/timeline-list`），按 URL 或标准化标题去重后做相关性、关键词和语义检查；来源失败时 fail-open，不阻断 Step3。`integrations/fuyao_client.py` 同时在 Step3 为送审候选提供只读盘后席位、涨跌停封板统计、异动解读与重点监控上下文，不参与 L1~L4 数值计算。
+`integrations/rag_veto.py` — 新闻否决层：优先读取 AkShare/东方财富个股新闻；当东财返回空或拉取异常且配置了 `FUYAO_API_KEY`（兼容 `HITHINK_FINANCE_API_KEY`）时，自动回退同花顺扶摇个股分时新闻（`/api/news/stock/timeline-list`），按 URL 或标准化标题去重后做相关性、关键词和语义检查；来源失败时 fail-open，不阻断 Step3。`integrations/fuyao_client.py` 同时在 Step3 为送审候选提供只读盘后席位、涨跌停封板统计、异动解读与重点监控上下文，不参与 L1~L4 数值计算。
 
 CLI 公开信息检索走 `browser_research`：Playwright 附着本机 Chrome CDP（默认 `http://127.0.0.1:9222`，可用 `WYCKOFF_BROWSER_CDP_URL` 覆盖），搜索后打开前几条结果并抽取正文；Web / MCP 不暴露该工具。`install.sh` / `wyckoff update` 默认安装 `youngcan-wyckoff-analysis[browser]` 并执行 `python -m playwright install chromium`（装进当前 `wyckoff` 解释器，通常是 `~/.wyckoff/venv`）。
 

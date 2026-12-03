@@ -36,6 +36,15 @@ def test_fuyao_get_skips_network_when_key_missing(monkeypatch) -> None:
     assert called is False
 
 
+def test_resolve_fuyao_api_key_prefers_fuyao_env_over_hithink_fallback(monkeypatch) -> None:
+    monkeypatch.setenv("FUYAO_API_KEY", "fuyao-secret")
+    monkeypatch.setenv("HITHINK_FINANCE_API_KEY", "hithink-secret")
+    assert mod.resolve_fuyao_api_key() == "fuyao-secret"
+
+    monkeypatch.delenv("FUYAO_API_KEY", raising=False)
+    assert mod.resolve_fuyao_api_key() == "hithink-secret"
+
+
 def test_fuyao_get_soft_fails_on_rate_limit_business_error_and_exception(monkeypatch) -> None:
     monkeypatch.setattr(requests, "get", lambda *_a, **_kw: _FakeResponse(429, {"code": 4001}))
     assert mod.fuyao_get("/api/test", api_key="test-key") is None

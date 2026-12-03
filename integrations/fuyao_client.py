@@ -41,11 +41,15 @@ class FuyaoStep3Context:
 def resolve_fuyao_api_key(explicit_key: str | None = None) -> str:
     if explicit_key is not None:
         return explicit_key.strip()
-    return (os.getenv("HITHINK_FINANCE_API_KEY") or os.getenv("FUYAO_API_KEY") or "").strip()
+    return (os.getenv("FUYAO_API_KEY") or os.getenv("HITHINK_FINANCE_API_KEY") or "").strip()
 
 
 def _fuyao_base_url() -> str:
-    raw = (os.getenv("HITHINK_FINANCE_BASE_URL") or FUYAO_DEFAULT_BASE_URL).strip().rstrip("/")
+    raw = (
+        (os.getenv("FUYAO_BASE_URL") or os.getenv("HITHINK_FINANCE_BASE_URL") or FUYAO_DEFAULT_BASE_URL)
+        .strip()
+        .rstrip("/")
+    )
     return raw or FUYAO_DEFAULT_BASE_URL
 
 
