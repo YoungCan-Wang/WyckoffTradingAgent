@@ -77,6 +77,7 @@ def test_index_never_counted_in_breadth_or_l2_map():
 
 
 def test_feishu_send_uses_lark_cli_same_bot_and_checks_failure(monkeypatch):
+    monkeypatch.delenv("FEISHU_RADAR_CHAT_ID", raising=False)
     radar = _load_radar_module()
     calls = []
 
@@ -113,6 +114,38 @@ def test_feishu_send_uses_lark_cli_same_bot_and_checks_failure(monkeypatch):
     assert (
         radar.send_feishu_tiered_alert("Title", "Body", level="L3", user_open_id="ou_mock_user", dry_run=False) is None
     )
+
+
+def test_send_feishu_tiered_alert_routes_to_radar_chat_id_and_preserves_urgent_buzz(monkeypatch):
+    radar = _load_radar_module()
+    calls = []
+
+    def fake_run(cmd, **kwargs):
+        calls.append(cmd)
+        if "+messages-send" in cmd:
+            return SimpleNamespace(
+                returncode=0,
+                stdout=json.dumps({"code": 0, "data": {"message_id": "om_grp_123"}}),
+                stderr="",
+            )
+        return SimpleNamespace(returncode=0, stdout="{}", stderr="")
+
+    monkeypatch.setattr(radar.subprocess, "run", fake_run)
+    monkeypatch.setenv("FEISHU_RADAR_CHAT_ID", "oc_mock_group")
+    msg_id = radar.send_feishu_tiered_alert("Title", "Body", level="L4", user_open_id="ou_mock_user", dry_run=False)
+    assert msg_id == "om_grp_123"
+    assert len(calls) == 2
+    assert "--chat-id" in calls[0] and calls[0][calls[0].index("--chat-id") + 1] == "oc_mock_group"
+    assert "--user-id" not in calls[0]
+    payload = json.loads(calls[0][calls[0].index("--content") + 1])
+    assert payload["header"]["title"]["content"] == "【来自日内主线雷达】Title"
+    assert calls[1][:5] == ["lark-cli", "im", "messages", "urgent_phone", "--as"]
+    assert json.loads(calls[1][calls[1].index("--data") + 1]) == {"user_id_list": ["ou_mock_user"]}
+
+    monkeypatch.delenv("FEISHU_RADAR_CHAT_ID", raising=False)
+    radar.send_feishu_tiered_alert("DM", "Body", level="L1", user_open_id="ou_mock_user", dry_run=False)
+    assert "--user-id" in calls[2] and calls[2][calls[2].index("--user-id") + 1] == "ou_mock_user"
+    assert "--chat-id" not in calls[2]
 
 
 def test_holdings_stop_loss_fires_on_zero_volume_open_without_cooldown_downgrade():

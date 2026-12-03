@@ -73,6 +73,13 @@ def resolve_lark_open_id(explicit_id: str | None = None) -> str:
     return ""
 
 
+def resolve_lark_chat_id(explicit_chat_id: str | None = None) -> str:
+    """Resolve dedicated Feishu group chat_id when FEISHU_RADAR_CHAT_ID is configured."""
+    if explicit_chat_id and explicit_chat_id.strip():
+        return explicit_chat_id.strip()
+    return os.environ.get("FEISHU_RADAR_CHAT_ID", "").strip()
+
+
 def _normalize_holding_symbol(raw: str) -> str:
     """Map portfolio 6-digit codes to TickFlow quote keys (.SH/.SZ/.BJ)."""
     s = str(raw or "").strip().upper()
@@ -2050,13 +2057,15 @@ def send_feishu_tiered_alert(
     level: str = "L1",
     user_open_id: str = "",
     dry_run: bool = False,
+    chat_id: str | None = None,
 ) -> str | None:
     card_title = title if "来自日内主线雷达" in title else f"【来自日内主线雷达】{title}"
+    target_chat_id = resolve_lark_chat_id(chat_id)
     if dry_run:
         print(f"[DRY-RUN {level}] {card_title}\n{content}")
         return "dry_run_msg_id"
-    if not user_open_id:
-        print(f"[SKIP-FEISHU {level}] No feishu_user_open_id configured. {card_title}", file=sys.stderr)
+    if not target_chat_id and not user_open_id:
+        print(f"[SKIP-FEISHU {level}] No feishu_user_open_id or chat_id configured. {card_title}", file=sys.stderr)
         return None
     card_payload = {
         "config": {"wide_screen_mode": True},
@@ -2066,14 +2075,14 @@ def send_feishu_tiered_alert(
         },
         "elements": build_report_card_elements(content),
     }
+    target_args = ["--chat-id", target_chat_id] if target_chat_id else ["--user-id", user_open_id]
     send_cmd = [
         "lark-cli",
         "im",
         "+messages-send",
         "--as",
         "bot",
-        "--user-id",
-        user_open_id,
+        *target_args,
         "--msg-type",
         "interactive",
         "--content",
@@ -2094,7 +2103,7 @@ def send_feishu_tiered_alert(
         )
         return None
     urgent_map = {"L2": "urgent_app", "L3": "urgent_sms", "L4": "urgent_phone"}
-    if level in urgent_map:
+    if level in urgent_map and user_open_id:
         urg_res = subprocess.run(
             [
                 "lark-cli",
