@@ -35,3 +35,9 @@ def test_cache_roundtrip_rejects_stale_hash(tmp_path):
     assert hit is not None
     assert hit["report"] == "ok"
     assert load_cached_report("step3_snapshot_v1:deadbeef", tmp_path) is None
+
+
+def test_hash_changes_when_external_context_changes():
+    without_ctx = data_snapshot_hash(_payload())
+    with_ctx = data_snapshot_hash(_payload(external_context={"market_line": "涨停 50 家"}))
+    assert without_ctx != with_ctx

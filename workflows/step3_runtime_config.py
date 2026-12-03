@@ -32,6 +32,7 @@ class Step3RuntimeConfig:
     entry_quality_tie_bucket: float = 1.0
     enable_compression: bool = True
     enable_rag_veto: bool = True
+    enable_fuyao_context: bool = True
     skip_llm: bool = False
     respect_upstream_priority: bool = True
     send_compliance_brief: bool = True
@@ -60,6 +61,7 @@ def step3_runtime_config_from_env() -> Step3RuntimeConfig:
         entry_quality_tie_bucket=max(_env_float("STEP3_ENTRY_QUALITY_TIE_BUCKET", 1.0), 0.0),
         enable_compression=_env_bool("STEP3_ENABLE_COMPRESSION", True),
         enable_rag_veto=_env_bool("STEP3_ENABLE_RAG_VETO", True),
+        enable_fuyao_context=_env_bool("STEP3_ENABLE_FUYAO_CONTEXT", True),
         skip_llm=_env_bool("STEP3_SKIP_LLM", False),
         respect_upstream_priority=_env_bool("STEP3_RESPECT_UPSTREAM_PRIORITY", True),
         send_compliance_brief=_env_bool("STEP3_SEND_COMPLIANCE_BRIEF", True),

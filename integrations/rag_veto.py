@@ -85,14 +85,17 @@ def is_rag_veto_enabled() -> bool:
 
 
 def get_rag_veto_runtime_status() -> dict[str, Any]:
+    from integrations.fuyao_client import resolve_fuyao_api_key
+
     enabled = is_rag_veto_enabled()
     semantic_provider, _, semantic_model, _, semantic_error = _semantic_llm_config()
+    source = "akshare/eastmoney+fuyao_fallback" if resolve_fuyao_api_key() else "akshare/eastmoney"
     return {
         "enabled": enabled,
         "has_provider": True,  # akshare 无需 API key
         "lookback_days": int(max(RAG_NEWS_LOOKBACK_DAYS, 1)),
         "max_workers": int(max(RAG_MAX_WORKERS, 1)),
-        "source": "akshare/eastmoney",
+        "source": source,
         "semantic_provider": semantic_provider,
         "semantic_model": semantic_model,
         "semantic_error": semantic_error,
@@ -398,6 +401,19 @@ def _merge_news(*batches: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return sorted(merged, key=lambda item: str(item.get("pub_date") or item.get("date") or ""), reverse=True)
 
 
+def _fetch_news_fuyao_fallback(code: str) -> list[dict[str, str]]:
+    from integrations.fuyao_client import fetch_fuyao_stock_timeline_news, resolve_fuyao_api_key
+    from utils.trading_clock import resolve_end_calendar_day
+
+    if not resolve_fuyao_api_key():
+        return []
+    return fetch_fuyao_stock_timeline_news(
+        code,
+        lookback_days=max(RAG_NEWS_LOOKBACK_DAYS, 1),
+        as_of_day=resolve_end_calendar_day(),
+    )
+
+
 def _fetch_merged_news(code: str, name: str) -> tuple[list[dict[str, Any]], str, list[str]]:
     _ = name
     remote_news: list[dict[str, Any]] = []
@@ -407,8 +423,16 @@ def _fetch_merged_news(code: str, name: str) -> tuple[list[dict[str, Any]], str,
     except Exception as exc:
         errors.append(f"akshare:{exc}")
         logger.debug("[rag_veto] akshare news fetch failed for %s: %s", code, exc)
-    source = "akshare" if remote_news else "none"
-    return _merge_news(remote_news), source, errors
+    if remote_news:
+        return _merge_news(remote_news), "akshare", errors
+    try:
+        fallback_news = _fetch_news_fuyao_fallback(code)
+    except Exception as exc:
+        errors.append(f"fuyao:{exc}")
+        logger.debug("[rag_veto] fuyao fallback news fetch failed for %s: %s", code, exc)
+        fallback_news = []
+    source = "fuyao_fallback" if fallback_news else "none"
+    return _merge_news(fallback_news), source, errors
 
 
 def _scan_one(code: str, name: str, keywords: list[str]) -> VetoResult:
