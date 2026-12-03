@@ -27,6 +27,25 @@ AGENT_RUN_DAILY_LIMIT_PER_USER = "20"
 AGENT_RUN_DAILY_CPU_LIMIT_MS = "120000"
 AGENT_RUN_MIN_INTERVAL_MS = "10000"
 SANDBOX_BRIDGE_URL = "https://wyckoff-agent-sandbox.vercel.app/api/sandbox-run"
+GH_ACTIONS_REPO = "YoungCan-Wang/WyckoffTradingAgent"
+GH_ACTIONS_REF = "main"
+
+# 集中接管 GitHub Actions 核心日常调度（规避公开仓 on: schedule 排队晚点 20h+）。
+# 注意 Cloudflare Cron 采用 Quartz 星期编号（1=SUN..7=SAT），统一使用英文缩写避免歧义；
+# 合并为 5 条触发器以同时兼容 Workers Free/Paid 账户配额上限：
+# - 20 0 * * MON-FRI   -> 北京周一至周五 08:20 盘前风控 (premarket_risk.yml)
+# - 10,35 8 * * MON-FRI -> 北京周一至周五 16:10 概念延续性 + 16:35 港股漏斗
+# - 17 9 * * SUN-THU   -> 北京周日至周四 17:17 A股主漏斗 (wyckoff_funnel.yml)
+# - 0,30 15 * * MON-FRI -> 北京周一至周五 23:00 复盘重定价 + 23:30 信号反馈/周五反思
+# - 35 21 * * MON-FRI  -> UTC 周一至周五 21:35 美股收盘漏斗 (wyckoff_funnel_us.yml)
+[triggers]
+crons = [
+  "20 0 * * MON-FRI",
+  "10,35 8 * * MON-FRI",
+  "17 9 * * SUN-THU",
+  "0,30 15 * * MON-FRI",
+  "35 21 * * MON-FRI",
+]
 
 [[durable_objects.bindings]]
 name = "AGENT_RUN_NOTIFIER"

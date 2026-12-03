@@ -915,16 +915,16 @@ MCP server 走 ToolSurface，没有确认弹窗也没有待批队列。`tools/wr
 | **Web 部署健康检查** (`web_deployment_health.yml`) | Worker deploy 完成后 / 手动 | 从 GitHub runner 轮询 Worker `/api/health`、远程路由与 Pages `/chat`；不调用已登录接口或创建沙箱 |
 | **Desktop** (`desktop.yml`) | desktop 相关 push/PR / 手动触发 / `desktop-v*` tag | push/PR 只跑三平台 Electron 测试；手动触发才构建 1 天候选包；tag 与 package version 一致时以 Windows 未签名 / macOS 临时签名的零付费方式校验并发布 GitHub Release |
 | **大型 Artifact 清理** (`artifact_cleanup.yml`) | 每天 03:30 / 手动 | 删除超过 24 小时且至少 50 MB 的 Actions artifacts；桌面工作流自身保留期固定为 1 天 |
-| **盘前风控** (`premarket_risk.yml`) | 周一-周五 08:20 | Codex Automation 调用 `workflow_dispatch`；A50 + VIX 预警，Actions 可手动补跑。另有 UTC 02:20 的 `schedule` 兜底，带 `--backstop` 幂等短路，仅在当日盘前态缺失时补跑 |
-| **账户净值快照** (`nav_snapshot.yml`) | 周一-周五 16:05 | `nav_snapshot_job.py` 写 `daily_nav`（目标 `USER_LIVE:<SUPABASE_USER_ID>`，与 Step4 一致）：真实现金、持仓市值、账本与逐只当日盈亏（vs 昨收；昨收缺失才 vs 今开成本）。不改股数/现金/止损，不发买卖信号。实盘日预警是随后 Step4 的 Telegram 工单，会回读这张快照 |
-| **港股漏斗筛选** (`wyckoff_funnel_hk.yml`) | 周一-周五 16:35 | `market_funnel_job.py --market hk` |
-| **A 股漏斗筛选 + AI 研报** (`wyckoff_funnel.yml`) | 周日-周四 17:17 | `daily_job.py` Step2→3（Step4 私人持仓诊断与再平衡默认通过 `DAILY_JOB_SKIP_STEP4=1` 关闭，代码保留，可通过 `vars.DAILY_JOB_SKIP_STEP4=0` 恢复）；周日正常为周一实盘准备候选，若次日非 A 股交易日才跳过，日频写入 `theme_radar_snapshot` |
-| **板块连续性报告** (`sector_continuity.yml`) | 周一-周五 16:10 | 刷新概念热度历史，辅助主线引擎判断延续性 |
+| **盘前风控** (`premarket_risk.yml`) | 周一-周五 08:20 | Cloudflare Worker (`wyckoff-api` `scheduled()`) 准点调用 `workflow_dispatch`（带 `backstop=true`，非交易日或已落库直接短路）；A50 + VIX 预警，Actions 页面可手动补跑 |
+| **账户净值快照** (`nav_snapshot.yml`) | 手动触发（原周一-周五 16:05） | 随私人实盘 `USER_LIVE` Step4 OMS 默认停用而暂停自动定时，保留按需手动运行 `nav_snapshot_job.py` 写 `daily_nav` |
+| **港股漏斗筛选** (`wyckoff_funnel_hk.yml`) | 周一-周五 16:35 | Cloudflare Worker 准点派发 `workflow_dispatch`，运行 `market_funnel_job.py --market hk` |
+| **A 股漏斗筛选 + AI 研报** (`wyckoff_funnel.yml`) | 周日-周四 17:17 | Cloudflare Worker 准点派发 `workflow_dispatch`（带 `backstop=true` 幂等防重跑），执行 `daily_job.py` Step2→3（Step4 私人持仓诊断与再平衡默认通过 `DAILY_JOB_SKIP_STEP4=1` 关闭，代码保留，可通过 `vars.DAILY_JOB_SKIP_STEP4=0` 恢复）；周日正常为周一实盘准备候选，若次日非 A 股交易日才跳过，日频写入 `theme_radar_snapshot` |
+| **板块连续性报告** (`sector_continuity.yml`) | 周一-周五 16:10 | Cloudflare Worker 准点派发 `workflow_dispatch`，确保早于 17:17 主漏斗刷新概念热度历史 |
 | **强势股复盘** (`review_list_replay.yml`) | 手动触发（原周一-周五 19:25） | 用 Tushare 双日截面发现当日涨幅 > 7% 且前日 < 3% 的完整样本；下载前一交易日生产漏斗的压缩 as-run trace，同时列出逐层状态、跟踪/AI状态、次日开盘及盘中可交易口径，并输出结构化 JSON/Markdown artifact。三条影子召回车道只观察、不写推荐；历史验证严格以每日 trace 为 as-of 候选证据。快照缺失默认不重跑，手动触发可显式允许全市场 fallback |
 | **主线雷达周报** (`theme_radar.yml`) | 手动触发（原周五 21:10） | `theme_radar_job.py --with-news`，周频新闻增强复盘 |
-| **形态复盘重定价** (`recommendation_tracking_reprice.yml`) | 周一-周五 23:00 | 同步 A 股、港股收盘价并计算收益；美股由美股漏斗收盘后续步处理 |
-| **信号反馈闭环** (`signal_feedback.yml`) | 周一-周五 23:30 | 只结算缺失/`pending` outcomes，同股共享一次 K 线；刷新 health / registry，周五（及手动触发）续跑策略归因报告与策略反思 Shadow |
-| **美股漏斗筛选 + 推荐表现** (`wyckoff_funnel_us.yml`) | 周二-周六 05:35 | `market_funnel_job.py --market us` 后续跑 `us_recommendation_performance_job.py` |
+| **形态复盘重定价** (`recommendation_tracking_reprice.yml`) | 周一-周五 23:00 | Cloudflare Worker 准点派发 `workflow_dispatch`，同步 A 股、港股收盘价并计算收益；美股由美股漏斗收盘后续步处理 |
+| **信号反馈闭环** (`signal_feedback.yml`) | 周一-周五 23:30 | Cloudflare Worker 准点派发 `workflow_dispatch`（按派发日 UTC 星期传入 `run_weekly_reflection`），只结算缺失/`pending` outcomes；周五（及手动默认）续跑策略归因报告与策略反思 Shadow |
+| **美股漏斗筛选 + 推荐表现** (`wyckoff_funnel_us.yml`) | 周二-周六 05:35 | Cloudflare Worker 准点派发 `workflow_dispatch`，`market_funnel_job.py --market us` 后续跑 `us_recommendation_performance_job.py` |
 | **数据库维护** (`db_maintenance.yml`) | 每周六 06:20 | 清理过期行情、订单、信号、市场信号等滑动窗口数据 |
 | **港美股票池刷新** (`hk_us_universe_refresh.yml`) | 每周日 21:30 | 拉取 Tushare 港股上市名单和 Nasdaq Trader 美股正股目录。脚本成功且名单有差异时直接提交 `main`；名单过短拒绝覆盖或无差异则跳过，不开分支、不开 PR。周日 21:30（cron `30 13 * * 0`）是为了避开工作日港美漏斗，不表示它排在其他任务之后 |
 | **回测网格** (`backtest_grid.yml`) | 手动触发 | 多周期 × 多交易风格回放，同时输出参数邻域稳定性与按时间前推的 walk-forward 样本外验证 |

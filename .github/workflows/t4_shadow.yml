@@ -3,9 +3,9 @@ name: T4 Shadow Daily
 # T4 影子盘每日记账（Issue #594）：无状态复算，起始日固定，任意一天重跑结果一致。
 # 只记账不下单；日报以评论形式留在影子 Issue，artifact 留结构化 JSON 以备对账。
 on:
-  schedule:
-    # UTC 07:40 周一至周五 = 北京时间 15:40，A 股收盘后。
-    - cron: "40 7 * * 1-5"
+  # 正式 Web 影子账本已投产，暂停 Issue #594 每日实验评论打卡以节省行情配额，保留手动触发。
+  # schedule:
+  #   - cron: "40 7 * * 1-5"
   workflow_dispatch:
 
 concurrency:

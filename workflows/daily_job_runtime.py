@@ -145,9 +145,40 @@ def daily_job_preflight_exit_code(args: argparse.Namespace, cfg: DailyJobConfig,
         notify_skip(skip_msg, cfg.webhook, cfg.wecom_webhook, cfg.dingtalk_webhook)
         return 0
 
+    if getattr(args, "backstop", False) and not cfg.historical_replay and not cfg.preview_only:
+        if daily_job_backstop_should_skip(cfg.logs_path, log_fn):
+            return 0
+
     log_llm_config(cfg.provider, cfg.llm_base_url, cfg.base_url_env_key, cfg.logs_path, log_fn)
     log_fn(f"Step4 LLM: provider={cfg.step4_provider}, model={cfg.step4_model or '(missing)'}", cfg.logs_path)
     return None
+
+
+def daily_job_backstop_should_skip(logs_path: str | None, log_fn: Callable) -> bool:
+    """Skip automated dispatch when the target closed trading day already finished Step3 persistence."""
+    try:
+        from integrations.supabase_market_signal import load_market_signal_daily
+        from integrations.supabase_signal_feedback import count_daily_observation_completion
+        from workflows.step4_pipeline import latest_trade_date_str
+
+        trade_date = latest_trade_date_str()
+        signal_row = load_market_signal_daily(trade_date) or {}
+        regime = str(signal_row.get("regime") or "").strip()
+        if not regime:
+            log_fn(f"幂等检查: {trade_date} 盘后市场信号尚未落库，继续执行", logs_path)
+            return False
+        counts = count_daily_observation_completion(trade_date, market="cn")
+        if counts is None:
+            return False
+        any_obs, graded_obs = counts
+        if any_obs > 0 and graded_obs == 0:
+            log_fn(f"幂等检查: {trade_date} Step3 起跳板分级未完成，继续补跑", logs_path)
+            return False
+        log_fn(f"幂等检查: {trade_date} 主漏斗与 Step3 结果已完整落库(regime={regime})，跳过重复执行", logs_path)
+        return True
+    except Exception as exc:
+        log_fn(f"幂等检查: 读库异常({exc})，按缺失处理继续执行", logs_path)
+        return False
 
 
 def _provider_ready(provider: str) -> bool:

@@ -1,9 +1,10 @@
 name: Sector Continuity Report
 
 on:
-  schedule:
-    # UTC 08:10 Mon-Fri = 北京时间周一至周五 16:10，A 股收盘后刷新概念热度历史
-    - cron: "10 8 * * 1-5"
+  # 定时触发已迁至 Cloudflare Worker (wyckoff-api scheduled: 10 8 * * MON-FRI = 北京周一至周五 16:10)，
+  # 确保早于 17:17 A 股主漏斗准点刷新概念热度历史。
+  # schedule:
+  #   - cron: "10 8 * * 1-5"
   workflow_dispatch:
 
 concurrency:
