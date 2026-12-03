@@ -24,14 +24,17 @@ def build_step3_track_inputs(
     code_to_df: dict[str, pd.DataFrame],
     items: list[dict],
     financial_map: dict[str, dict],
+    fuyao_stock_lines: dict[str, str] | None = None,
 ) -> Step3TrackInputs:
     payloads_by_track, df_by_track, selected_codes_by_track, items_by_track = _empty_track_input_parts(selected_df)
     item_by_code = {str(item.get("code")): item for item in items if isinstance(item, dict)}
+    fact_map = fuyao_stock_lines or {}
     for _, row in selected_df.iterrows():
         _append_track_row(
             row=row,
             stock_df=code_to_df.get(str(row["code"])),
             financial_map=financial_map,
+            fact_map=fact_map,
             item_by_code=item_by_code,
             payloads_by_track=payloads_by_track,
             df_by_track=df_by_track,
@@ -41,13 +44,22 @@ def build_step3_track_inputs(
     return Step3TrackInputs(payloads_by_track, df_by_track, selected_codes_by_track, items_by_track)
 
 
-def build_step3_benchmark_lines(benchmark_context: dict, sector_rotation_ctx: dict) -> list[str]:
-    if not benchmark_context:
+def build_step3_benchmark_lines(
+    benchmark_context: dict,
+    sector_rotation_ctx: dict,
+    *,
+    fuyao_market_line: str = "",
+) -> list[str]:
+    if not benchmark_context and not fuyao_market_line.strip():
         return []
-    benchmark_lines = _benchmark_header_lines(benchmark_context)
-    _extend_price_volume_lines(benchmark_lines, benchmark_context)
-    _extend_breadth_lines(benchmark_lines, benchmark_context)
+    benchmark_lines = _benchmark_header_lines(benchmark_context) if benchmark_context else []
+    if benchmark_context:
+        _extend_price_volume_lines(benchmark_lines, benchmark_context)
+        _extend_breadth_lines(benchmark_lines, benchmark_context)
     _extend_rotation_lines(benchmark_lines, sector_rotation_ctx)
+    if fuyao_market_line.strip():
+        benchmark_lines.append("[短线接力情绪 / Fuyao Sentiment]")
+        benchmark_lines.append(fuyao_market_line.strip())
     return benchmark_lines
 
 
@@ -107,6 +119,7 @@ def _append_track_row(
     row: pd.Series,
     stock_df: pd.DataFrame | None,
     financial_map: dict[str, dict],
+    fact_map: dict[str, str],
     item_by_code: dict[str, dict],
     payloads_by_track: dict[str, list[str]],
     df_by_track: dict[str, pd.DataFrame],
@@ -117,7 +130,10 @@ def _append_track_row(
         return
     code = str(row["code"])
     track_key = _track_key(row)
-    payloads_by_track.setdefault(track_key, []).append(_build_stock_payload(row, stock_df, financial_map, track_key))
+    fact_line = fact_map.get(code[:6]) or fact_map.get(code)
+    payloads_by_track.setdefault(track_key, []).append(
+        _build_stock_payload(row, stock_df, financial_map, track_key, fact_line)
+    )
     df_by_track[track_key] = pd.concat([df_by_track[track_key], row.to_frame().T], ignore_index=True)
     selected_codes_by_track[track_key].append(code)
     if code in item_by_code:
@@ -129,6 +145,7 @@ def _build_stock_payload(
     stock_df: pd.DataFrame,
     financial_map: dict[str, dict],
     track_key: str,
+    external_fact_line: str | None = None,
 ) -> str:
     code = str(row["code"])
     source_label = candidate_source_label(row)
@@ -156,6 +173,7 @@ def _build_stock_payload(
         signal_status=_row_text_or_none(row, "signal_status"),
         confirm_date=_row_text_or_none(row, "confirm_date"),
         confirm_reason=_row_text_or_none(row, "confirm_reason"),
+        external_fact_line=external_fact_line,
     )
 
 

@@ -67,6 +67,8 @@ jobs:
       EFFICIENCY_MODEL: ${{ secrets.EFFICIENCY_MODEL }}
       EFFICIENCY_BASE_URL: ${{ secrets.EFFICIENCY_BASE_URL }}
       TUSHARE_TOKEN: ${{ secrets.TUSHARE_TOKEN }}
+      FUYAO_API_KEY: ${{ secrets.FUYAO_API_KEY || secrets.HITHINK_FINANCE_API_KEY }}
+      STEP3_ENABLE_FUYAO_CONTEXT: ${{ vars.STEP3_ENABLE_FUYAO_CONTEXT || '1' }}
       MY_PORTFOLIO_STATE: ${{ secrets.MY_PORTFOLIO_STATE }}
       TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
       TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}

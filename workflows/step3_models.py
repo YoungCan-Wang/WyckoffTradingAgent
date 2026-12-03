@@ -78,3 +78,4 @@ class Step3SelectionState:
     candidate_bundle: Step3CandidateBundle
     selected_df: pd.DataFrame
     rag_result: Step3RagResult
+    fuyao_context: object | None = None

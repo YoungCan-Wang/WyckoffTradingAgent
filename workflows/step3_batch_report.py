@@ -10,6 +10,8 @@ from dataclasses import replace
 import pandas as pd
 
 from core.prompts import WYCKOFF_FUNNEL_SYSTEM_PROMPT
+from integrations.fuyao_client import FuyaoStep3Context, fetch_fuyao_step3_context, resolve_fuyao_api_key
+from utils.trading_clock import cn_today, resolve_end_calendar_day
 from workflows.step3_candidates import build_step3_candidate_bundle, load_step3_market_context
 from workflows.step3_inputs import (
     build_step3_benchmark_lines,
@@ -47,6 +49,32 @@ def _runtime_config_for_items(runtime_config: Step3RuntimeConfig, items: list[di
     return runtime_config
 
 
+def _load_step3_fuyao_context(
+    selected_df: pd.DataFrame,
+    window: object,
+    runtime_config: Step3RuntimeConfig,
+) -> FuyaoStep3Context:
+    if not runtime_config.enable_fuyao_context or selected_df.empty or not resolve_fuyao_api_key():
+        return FuyaoStep3Context()
+    codes = [str(x).strip() for x in selected_df["code"].tolist() if str(x).strip()]
+    trade_date = getattr(window, "end_trade_date", None) or cn_today()
+    historical_replay = resolve_end_calendar_day() is not None
+    try:
+        ctx = fetch_fuyao_step3_context(
+            codes,
+            trade_date=trade_date,
+            historical_replay=historical_replay,
+        )
+        print(
+            f"[step3][fuyao] 盘后辅助上下文: market={'yes' if ctx.market_line else 'no'}, "
+            f"stocks={len(ctx.stock_lines)}/{len(codes)}, replay={historical_replay}"
+        )
+        return ctx
+    except Exception as exc:
+        print(f"[step3][fuyao] 跳过（不影响主流程）: {exc}")
+        return FuyaoStep3Context()
+
+
 def _prepare_step3_selection(
     items: list[dict],
     benchmark_context: dict | None,
@@ -57,10 +85,11 @@ def _prepare_step3_selection(
     candidates_df = candidate_bundle.candidates_df
     if candidates_df.empty:
         empty_rag = Step3RagResult(selected_df=candidates_df, preview="", veto_lines=[])
-        return Step3SelectionState(market_context, candidate_bundle, candidates_df, empty_rag)
+        return Step3SelectionState(market_context, candidate_bundle, candidates_df, empty_rag, FuyaoStep3Context())
     selected_df = select_step3_candidates(candidates_df, market_context.regime, runtime_config)
     rag_result = apply_step3_rag_veto(selected_df, runtime_config)
-    return Step3SelectionState(market_context, candidate_bundle, rag_result.selected_df, rag_result)
+    fuyao_ctx = _load_step3_fuyao_context(rag_result.selected_df, market_context.window, runtime_config)
+    return Step3SelectionState(market_context, candidate_bundle, rag_result.selected_df, rag_result, fuyao_ctx)
 
 
 def _empty_step3_candidate_result(candidate_bundle: Step3CandidateBundle) -> tuple[bool, str, str] | None:
@@ -73,6 +102,10 @@ def _empty_step3_candidate_result(candidate_bundle: Step3CandidateBundle) -> tup
     return (True, "no_data_but_no_error", "")
 
 
+def _coerce_fuyao_context(raw: object | None) -> FuyaoStep3Context:
+    return raw if isinstance(raw, FuyaoStep3Context) else FuyaoStep3Context()
+
+
 def _build_step3_track_plan(
     items: list[dict],
     selection: Step3SelectionState,
@@ -81,10 +114,18 @@ def _build_step3_track_plan(
     market_context = selection.market_context
     bundle = selection.candidate_bundle
     selected_df = selection.selected_df
-    track_inputs = build_step3_track_inputs(selected_df, bundle.code_to_df, items, market_context.financial_map)
+    fuyao_ctx = _coerce_fuyao_context(selection.fuyao_context)
+    track_inputs = build_step3_track_inputs(
+        selected_df,
+        bundle.code_to_df,
+        items,
+        market_context.financial_map,
+        fuyao_stock_lines=fuyao_ctx.stock_lines,
+    )
     benchmark_lines = build_step3_benchmark_lines(
         market_context.benchmark_context,
         market_context.sector_rotation_ctx,
+        fuyao_market_line=fuyao_ctx.market_line,
     )
     active_tracks = [track for track in ["Trend", "Accum"] if track_inputs.payloads_by_track.get(track)]
     if not active_tracks:
@@ -131,10 +172,12 @@ def _run_step3_selection(
     preview_result = maybe_return_step3_preview(options, track_plan.track_requests, WYCKOFF_FUNNEL_SYSTEM_PROMPT)
     if preview_result:
         return preview_result
+    fuyao_ctx = _coerce_fuyao_context(selection.fuyao_context)
     llm_result = _step3_llm_or_cache(
         options=options,
         selected_df=selected_df,
         rag_lines=rag_result.veto_lines,
+        external_context=fuyao_ctx.snapshot_fingerprint(),
         market_context=market_context,
         track_plan=track_plan,
         report_progress=report_progress,
@@ -219,6 +262,7 @@ def _step3_llm_or_cache(
     options: Step3RunOptions,
     selected_df: pd.DataFrame,
     rag_lines: list[str],
+    external_context: dict | None = None,
     market_context,
     track_plan: Step3TrackPlan,
     report_progress,
@@ -239,6 +283,7 @@ def _step3_llm_or_cache(
         model=options.model,
         selected_rows=selected_rows_from_df(selected_df),
         rag_veto_lines=rag_lines,
+        external_context=external_context,
     )
     snapshot = data_snapshot_hash(payload)
     cache_dir = default_cache_dir()

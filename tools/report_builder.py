@@ -359,49 +359,49 @@ def _build_springboard_line(springboard_grade: str | None) -> str:
     return f"  [起跳板预判] 满足条件: {grade_text} ({met}/3)\n"
 
 
+def _build_external_fact_line(external_fact_line: str | None) -> str:
+    text = str(external_fact_line or "").strip()
+    return f"  [盘后席位与盘面事实] {text}\n" if text else ""
+
+
 def _build_payload_header(
-    *,
     stock_code: str,
     stock_name: str,
-    policy_tag: str | None,
-    tag_text: str,
     df: pd.DataFrame,
     close_val: float,
     background: str,
     raw_tag: str,
     facts: list[str],
-    springboard_grade: str | None,
-    exit_signal: str | None,
-    sector_state_code: str | None,
-    candidate_source: str | None,
-    signal_status: str | None,
-    confirm_date: str | None,
-    confirm_reason: str | None,
-    stage: str | None,
-    industry: str | None,
-    sector_state: str | None,
-    sector_note: str | None,
-    exit_price: float | None,
-    exit_reason: str | None,
-    financial_metrics: dict | None,
+    tag_text: str,
+    meta: dict[str, object],
 ) -> str:
+    policy_tag = meta.get("policy_tag")
     policy_prefix = f" {policy_tag}" if policy_tag else ""
+    springboard_grade = meta.get("springboard_grade")  # type: ignore[assignment]
+    exit_signal = meta.get("exit_signal")  # type: ignore[assignment]
+    sector_state_code = meta.get("sector_state_code")  # type: ignore[assignment]
     header = f"\u2022 {stock_code} {stock_name}{policy_prefix}{tag_text}\n"
     header += f"  [价格锚点] 最新收盘价:{close_val:.2f}\n{background}\n"
     header += _build_trading_range_line(df, close_val)
-    header += _build_candidate_type_line(raw_tag, facts, springboard_grade, exit_signal, sector_state_code)
-    header += _build_confirmation_gate_line(candidate_source, signal_status, confirm_date, confirm_reason)
-    if stage:
-        header += f"  [阶段假设] {stage}\n"
-    if industry:
-        header += f"  [行业/主营] {industry}\n"
-    header += _build_sector_state_line(sector_state, sector_state_code)
-    if sector_note:
-        header += f"  [板块证据] {str(sector_note).strip()}\n"
-    header += _build_exit_warning_line(exit_signal, exit_price, exit_reason)
-    header += _build_conflict_line(exit_signal)
-    header += _format_financial_snapshot(financial_metrics)
-    header += _build_springboard_line(springboard_grade)
+    header += _build_candidate_type_line(raw_tag, facts, springboard_grade, exit_signal, sector_state_code)  # type: ignore[arg-type]
+    header += _build_confirmation_gate_line(
+        meta.get("candidate_source"),  # type: ignore[arg-type]
+        meta.get("signal_status"),  # type: ignore[arg-type]
+        meta.get("confirm_date"),  # type: ignore[arg-type]
+        meta.get("confirm_reason"),  # type: ignore[arg-type]
+    )
+    if meta.get("stage"):
+        header += f"  [阶段假设] {meta['stage']}\n"
+    if meta.get("industry"):
+        header += f"  [行业/主营] {meta['industry']}\n"
+    header += _build_sector_state_line(meta.get("sector_state"), sector_state_code)  # type: ignore[arg-type]
+    if meta.get("sector_note"):
+        header += f"  [板块证据] {str(meta['sector_note']).strip()}\n"
+    header += _build_exit_warning_line(exit_signal, meta.get("exit_price"), meta.get("exit_reason"))  # type: ignore[arg-type]
+    header += _build_conflict_line(exit_signal)  # type: ignore[arg-type]
+    header += _format_financial_snapshot(meta.get("financial_metrics"))  # type: ignore[arg-type]
+    header += _build_external_fact_line(meta.get("external_fact_line"))  # type: ignore[arg-type]
+    header += _build_springboard_line(springboard_grade)  # type: ignore[arg-type]
     return header
 
 
@@ -432,44 +432,30 @@ def generate_stock_payload(
     signal_status: str | None = None,
     confirm_date: str | None = None,
     confirm_reason: str | None = None,
+    external_fact_line: str | None = None,
 ) -> str:
-    """
-    将 320 个交易日 OHLCV 浓缩为发给 AI 的高密度文本。
-    1. 大背景（MA50 / MA200 / 乖离率 / 市值 / 成交额）
-    1.5 板块状态（轮动水温 + 证据）
-    2. 近 15 日量价切片（放量比 + 涨跌幅 + 振幅 + 收盘位置）
-    3. 近 60 日异动高光时刻
-    """
+    """将 320 个交易日 OHLCV 与结构上下文浓缩为发给 Step3/Step4 AI 的高密度文本。"""
+    _ = (quant_score, industry_rank, track, funnel_score)
     df = _prepare_payload_frame(df)
     background, close_val = _build_structure_background(df, market_cap_yi, avg_amount_20_yi)
     raw_tag, facts, tag_text = _signal_context(wyckoff_tag)
-    header = _build_payload_header(
-        stock_code=stock_code,
-        stock_name=stock_name,
-        policy_tag=policy_tag,
-        tag_text=tag_text,
-        df=df,
-        close_val=close_val,
-        background=background,
-        raw_tag=raw_tag,
-        facts=facts,
-        springboard_grade=springboard_grade,
-        exit_signal=exit_signal,
-        sector_state_code=sector_state_code,
-        candidate_source=candidate_source,
-        signal_status=signal_status,
-        confirm_date=confirm_date,
-        confirm_reason=confirm_reason,
-        stage=stage,
-        industry=industry,
-        sector_state=sector_state,
-        sector_note=sector_note,
-        exit_price=exit_price,
-        exit_reason=exit_reason,
-        financial_metrics=financial_metrics,
-    )
-
-    supply_summary = _build_supply_demand_summary(df)
-    recent_section = _build_recent_slice(df)
-    highlight_section = _build_highlight_section(df)
-    return header + recent_section + supply_summary + highlight_section + "\n"
+    meta: dict[str, object] = {
+        "policy_tag": policy_tag,
+        "springboard_grade": springboard_grade,
+        "exit_signal": exit_signal,
+        "exit_price": exit_price,
+        "exit_reason": exit_reason,
+        "sector_state": sector_state,
+        "sector_state_code": sector_state_code,
+        "sector_note": sector_note,
+        "candidate_source": candidate_source,
+        "signal_status": signal_status,
+        "confirm_date": confirm_date,
+        "confirm_reason": confirm_reason,
+        "stage": stage,
+        "industry": industry,
+        "financial_metrics": financial_metrics,
+        "external_fact_line": external_fact_line,
+    }
+    header = _build_payload_header(stock_code, stock_name, df, close_val, background, raw_tag, facts, tag_text, meta)
+    return header + _build_recent_slice(df) + _build_supply_demand_summary(df) + _build_highlight_section(df) + "\n"

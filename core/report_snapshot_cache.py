@@ -9,7 +9,7 @@ from typing import Any
 
 from utils.env import env_bool
 
-PROMPT_VERSION = "wyckoff_funnel_system_v3"
+PROMPT_VERSION = "wyckoff_funnel_system_v4"
 CACHE_VERSION = "step3_snapshot_v1"
 
 
@@ -30,9 +30,10 @@ def build_step3_snapshot_payload(
     model: str,
     selected_rows: list[dict[str, Any]],
     rag_veto_lines: list[str],
+    external_context: dict[str, Any] | None = None,
     prompt_version: str = PROMPT_VERSION,
 ) -> dict[str, Any]:
-    return {
+    out: dict[str, Any] = {
         "trade_date": str(trade_date or ""),
         "regime": str(regime or ""),
         "model": str(model or ""),
@@ -40,6 +41,9 @@ def build_step3_snapshot_payload(
         "rag_veto_lines": list(rag_veto_lines),
         "selected_rows": [_row_fingerprint(row) for row in selected_rows],
     }
+    if external_context:
+        out["external_context"] = external_context
+    return out
 
 
 def cache_file(snapshot_hash: str, cache_dir: Path) -> Path:

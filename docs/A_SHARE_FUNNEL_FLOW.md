@@ -363,7 +363,7 @@ flowchart LR
 
 - Step3：`STEP3_LLM_PROVIDER=efficiency`，fallback `deepseek,gemini`（合规简报与 Step4 同样优先回退 DeepSeek `deepseek-v4-flash`，再试 Gemini）
 - Gemini 代码默认与 `.env.example` 是 `gemini-3.8-flash`。定时任务的 `GEMINI_MODEL` 只来自同名 secret，secret 仍是旧模型时 Action 不会改用代码默认值。`generateContent` 不传 `temperature` / `top_p` / `top_k`。大盘次日推演使用 `thinking_level=low`（3.8 拒绝 `minimal`，也不能关闭思考），输出上限留给思考和短正文共用；可见回复长于 120 字时保留可用段落，不再整段换成静态兜底。
-- 输入不是原始 K 线，而是压缩后的结构特征
+- 输入不是原始 K 线，而是压缩后的结构特征；配置 `FUYAO_API_KEY`（兼容 `HITHINK_FINANCE_API_KEY`，且 `STEP3_ENABLE_FUYAO_CONTEXT=1` 默认开启）时，Step3 在 `RAG` 筛选后对最终送审的 `≤5` 只候选额外拉取同花顺扶摇盘后只读参考（全市场涨停封板/炸板统计、个股龙虎榜机构净买卖、当日异动原因、交易所重点监控与同花顺热榜走势），注入 `[短线接力情绪]` 与单股 `[盘后席位与盘面事实]` 供三阵营审判辅助印证，不改 Step2 的 `L1~L4` 数值选股与跨日确认。`END_CALENDAR_DAY` 历史回放时自动跳过无历史日期契约的实时监控与当日异动原因，避免前视污染；任意接口超时或未配密钥均软降级放行，不阻断 `daily_job`。同时 `integrations/rag_veto.py` 在东方财富新闻返回空或异常时，自动以扶摇个股分时新闻（`/api/news/stock/timeline-list`，回放按目标日截断发布时间）作为兜底源。
 - Step3 总输入默认最多 5 只：跨日 `VALIDATED` 候选优先保留最多 3 席，其余席位按漏斗顺序从当日 `selected_for_ai` 填充；当日不足时，未使用的保留席不会浪费。市场修复模式不再从另一条“起跳板补位”路径私自换名单
 - 合规版市场观察简报默认发送；只有显式设置 `STEP3_SEND_COMPLIANCE_BRIEF=0` 才关闭
 - 精简形态观察按股票聚合；两种及以上 A/B/C≥2 的正式 L4 信号显示为“双/多 Wyckoff 形态共振”，入表时保留完整 `signal_types`

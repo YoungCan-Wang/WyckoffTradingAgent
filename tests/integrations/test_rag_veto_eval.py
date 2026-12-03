@@ -235,3 +235,53 @@ def test_scan_one_fetches_remote_news(monkeypatch):
 
     assert result.search_source == "akshare"
     assert result.raw_result_count == 2
+
+
+def test_scan_one_falls_back_to_fuyao_when_akshare_empty_or_errors(monkeypatch):
+    from integrations import fuyao_client
+    from integrations import rag_veto as mod
+
+    def _raise_akshare(_code: str):
+        raise RuntimeError("eastmoney connection reset")
+
+    monkeypatch.setattr(mod, "_fetch_news_akshare", _raise_akshare)
+    monkeypatch.setattr(fuyao_client, "resolve_fuyao_api_key", lambda *_a, **_kw: "fuyao-key")
+    monkeypatch.setattr(
+        fuyao_client,
+        "fetch_fuyao_stock_timeline_news",
+        lambda *_a, **_kw: [
+            {"title": "关于公司被证监会立案调查的公告", "content": "公司收到立案告知书", "url": "https://fuyao/1"}
+        ],
+    )
+    monkeypatch.setattr(
+        mod,
+        "_semantic_veto_decision",
+        lambda *_a, **_kw: mod.SemanticDecision(veto=True, checked=True, negative=True, reason="监管立案"),
+    )
+
+    result = mod._scan_one("600000", "浦发银行", KEYWORDS)
+
+    assert result.search_source == "fuyao_fallback"
+    assert result.veto is True
+    assert "立案" in result.hits
+
+
+def test_scan_one_does_not_call_fuyao_when_akshare_has_news(monkeypatch):
+    from integrations import fuyao_client
+    from integrations import rag_veto as mod
+
+    monkeypatch.setattr(
+        mod,
+        "_fetch_news_akshare",
+        lambda _code: [{"title": "日常经营公告", "content": "一切正常", "url": "https://em/1"}],
+    )
+    monkeypatch.setattr(
+        fuyao_client,
+        "fetch_fuyao_stock_timeline_news",
+        lambda *_a, **_kw: (_ for _ in ()).throw(AssertionError("fuyao must not run when akshare succeeded")),
+    )
+
+    result = mod._scan_one("600000", "浦发银行", KEYWORDS)
+
+    assert result.search_source == "akshare"
+    assert result.veto is False
