@@ -925,7 +925,7 @@ MCP server 走 ToolSurface，没有确认弹窗也没有待批队列。`tools/wr
 | **形态复盘重定价** (`recommendation_tracking_reprice.yml`) | 周一-周五 23:00 | Cloudflare Worker 准点派发 `workflow_dispatch`，同步 A 股、港股收盘价并计算收益；美股由美股漏斗收盘后续步处理 |
 | **信号反馈闭环** (`signal_feedback.yml`) | 周一-周五 23:30 | Cloudflare Worker 准点派发 `workflow_dispatch`（按派发日 UTC 星期传入 `run_weekly_reflection`），只结算缺失/`pending` outcomes；周五（及手动默认）续跑策略归因报告与策略反思 Shadow |
 | **美股漏斗筛选 + 推荐表现** (`wyckoff_funnel_us.yml`) | 周二-周六 05:35 | Cloudflare Worker 准点派发 `workflow_dispatch`，`market_funnel_job.py --market us` 后续跑 `us_recommendation_performance_job.py` |
-| **数据库维护** (`db_maintenance.yml`) | 每周六 06:20 | 清理过期行情、订单、信号、市场信号等滑动窗口数据 |
+| **数据库维护** (`db_maintenance.yml`) | 每周六 06:20 | 清理过期行情、订单、信号、市场信号等滑动窗口数据；手动触发传入 `shadow_topup_amount` / `shadow_topup_id` 时仅执行影子账户幂等现金充值（同步累加 `cash` 与 `initial_capital` 并按基金份额法平滑净值曲线） |
 | **港美股票池刷新** (`hk_us_universe_refresh.yml`) | 每周日 21:30 | 拉取 Tushare 港股上市名单和 Nasdaq Trader 美股正股目录。脚本成功且名单有差异时直接提交 `main`；名单过短拒绝覆盖或无差异则跳过，不开分支、不开 PR。周日 21:30（cron `30 13 * * 0`）是为了避开工作日港美漏斗，不表示它排在其他任务之后 |
 | **回测网格** (`backtest_grid.yml`) | 手动触发 | 多周期 × 多交易风格回放，同时输出参数邻域稳定性与按时间前推的 walk-forward 样本外验证 |
 | **策略消融** (`backtest_grid.yml: strategy_compare` / `live_ablation`) | 手动显式开启 | A/M/P 五窗口结论已稳定为不晋级，默认网格不再重复消耗五个全市场任务；仅在 `run_strategy_compare=true` 时复现历史证据（`amp` 分片 A/M/P 共享台账、`calib` 分片 I 独算）。按需对照 `live` 基线的独立台账消融（如 `live,I`）通过 `live_ablation_variants` 触发 `live_ablation` 分片（单数 `--strategy-variant` 独立计算；加 `only:` 前缀可跳过 `grid` 与基线矩阵仅跑消融）；`notify` 将 `backtest-strategy-*` 单独下载至 `strategy_artifacts/` 隔离汇总，避免混入 `artifacts/` 或被参数格与 `ignored_dirs` 互相干扰 |

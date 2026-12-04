@@ -51,7 +51,14 @@ declare
   v_pnl numeric := 0;
   v_dd numeric := 0;
   v_peak numeric := 0;
-  v_eq numeric;
+  v_shares numeric := 0;
+  v_prev_cap numeric := 0;
+  v_prev_nav numeric := 1;
+  v_unit_nav numeric := 1;
+  v_has_nav boolean := false;
+  v_cap numeric;
+  v_flow numeric;
+  v_rec record;
   v_nav jsonb := '[]'::jsonb;
   v_open int := 0;
   v_tags text[] := '{}';
@@ -77,37 +84,40 @@ begin
 
   v_initial := coalesce(v_initial, 100000);
 
-  for v_eq in
-    select n.equity::numeric
+  for v_rec in
+    select to_char(n.as_of, 'YYYY-MM-DD') as day_text, n.equity::numeric as eq, n.pnl_total::numeric as pnl_tot
     from shadow_nav_daily n
     where n.account_id = v_account_id
     order by n.as_of
   loop
-    if v_eq > v_peak then
-      v_peak := v_eq;
+    v_has_nav := true;
+    v_pnl := v_rec.pnl_tot;
+    v_as_of := v_rec.day_text;
+    v_cap := case
+      when (v_rec.eq - v_rec.pnl_tot) > 0 then (v_rec.eq - v_rec.pnl_tot)
+      when v_prev_cap > 0 then v_prev_cap
+      else v_initial
+    end;
+    v_flow := v_cap - v_prev_cap;
+    if abs(v_flow) > 0.01 and v_prev_nav > 0 then
+      v_shares := v_shares + (v_flow / v_prev_nav);
+      v_prev_cap := v_cap;
+    elsif v_shares <= 0 and v_cap > 0 then
+      v_shares := v_cap;
+      v_prev_cap := v_cap;
+    end if;
+    v_unit_nav := case when v_shares > 0 then v_rec.eq / v_shares else 0 end;
+    if v_unit_nav > 0 then
+      v_prev_nav := v_unit_nav;
+    end if;
+    if v_unit_nav > v_peak then
+      v_peak := v_unit_nav;
     end if;
     if v_peak > 0 then
-      v_dd := least(v_dd, (v_eq - v_peak) / v_peak);
+      v_dd := least(v_dd, (v_unit_nav - v_peak) / v_peak);
     end if;
+    v_nav := v_nav || jsonb_build_array(jsonb_build_object('asOf', v_rec.day_text, 'nav', v_unit_nav));
   end loop;
-
-  select n.pnl_total::numeric, to_char(n.as_of, 'YYYY-MM-DD')
-  into v_pnl, v_as_of
-  from shadow_nav_daily n
-  where n.account_id = v_account_id
-  order by n.as_of desc
-  limit 1;
-
-  select coalesce(jsonb_agg(
-    jsonb_build_object(
-      'asOf', to_char(n.as_of, 'YYYY-MM-DD'),
-      'nav', case when v_initial > 0 then n.equity / v_initial else 0 end
-    )
-    order by n.as_of
-  ), '[]'::jsonb)
-  into v_nav
-  from shadow_nav_daily n
-  where n.account_id = v_account_id;
 
   select count(*)::int
   into v_open
@@ -122,7 +132,11 @@ begin
   v_showcase := jsonb_build_object(
     'navCurve', v_nav,
     'periodPnlAmount', coalesce(v_pnl, 0),
-    'periodPnlPct', case when v_initial > 0 then coalesce(v_pnl, 0) / v_initial * 100 else 0 end,
+    'periodPnlPct', case
+      when v_has_nav then (v_unit_nav - 1) * 100
+      when v_initial > 0 then coalesce(v_pnl, 0) / v_initial * 100
+      else 0
+    end,
     'maxDrawdownPct', abs(v_dd) * 100,
     'winRatePct', null,
     'winRateNote', '平仓样本不足，未计算粗胜率',

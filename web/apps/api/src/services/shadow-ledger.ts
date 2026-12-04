@@ -247,6 +247,35 @@ export function crudeWinRate(events: ShadowEventSourceRow[]): { pct: number | nu
   return { pct: (wins / closed.length) * 100, note: null }
 }
 
+export function buildUnitNavSeries(
+  navDaily: ShadowNavDailyRow[],
+  fallbackInitialCapital = 100_000,
+): { curve: ShadowNavPoint[]; returnPct: number | null } {
+  let shares = 0
+  let prevCapital = 0
+  let prevNav = 1
+  const curve: ShadowNavPoint[] = []
+  let returnPct: number | null = null
+
+  for (const row of navDaily) {
+    const implied = row.equity - row.pnlTotal
+    const capital = implied > 0 ? implied : (prevCapital > 0 ? prevCapital : fallbackInitialCapital)
+    const flow = capital - prevCapital
+    if (Math.abs(flow) > 0.01 && prevNav > 0) {
+      shares += flow / prevNav
+      prevCapital = capital
+    } else if (shares <= 0 && capital > 0) {
+      shares = capital
+      prevCapital = capital
+    }
+    const nav = shares > 0 ? row.equity / shares : 0
+    returnPct = shares > 0 ? ((row.equity - shares) / shares) * 100 : null
+    if (nav > 0) prevNav = nav
+    curve.push({ asOf: row.asOf, nav })
+  }
+  return { curve, returnPct }
+}
+
 export function buildShadowLedgerPayload(
   snapshot: ShadowSnapshot,
   tier: ShadowLedgerTier,
@@ -267,7 +296,11 @@ export function buildShadowLedgerPayload(
     .filter((row) => row.asOf)
     .sort((a, b) => `${a.asOf}:${a.code}`.localeCompare(`${b.asOf}:${b.code}`))
   const last = navDaily[navDaily.length - 1]
+  const unitSeries = buildUnitNavSeries(navDaily, initialCapital)
   const pnlAmount = last ? last.pnlTotal : num(snapshot.account.equity, initialCapital) - initialCapital
+  const periodPnlPct = unitSeries.returnPct != null
+    ? unitSeries.returnPct
+    : (initialCapital > 0 ? (pnlAmount / initialCapital) * 100 : 0)
   const winRate = crudeWinRate(snapshot.events)
   const payload: ShadowLedgerPayload = {
     tier,
@@ -275,13 +308,10 @@ export function buildShadowLedgerPayload(
     asOf: last?.asOf || snapshot.account.as_of || null,
     disclaimer: SHADOW_DISCLAIMER,
     showcase: {
-      navCurve: navDaily.map((row) => ({
-        asOf: row.asOf,
-        nav: initialCapital > 0 ? row.equity / initialCapital : 0,
-      })),
+      navCurve: unitSeries.curve,
       periodPnlAmount: pnlAmount,
-      periodPnlPct: initialCapital > 0 ? (pnlAmount / initialCapital) * 100 : 0,
-      maxDrawdownPct: maxDrawdownPct(navDaily.map((row) => row.equity)),
+      periodPnlPct,
+      maxDrawdownPct: maxDrawdownPct(unitSeries.curve.map((point) => point.nav)),
       winRatePct: winRate.pct,
       winRateNote: winRate.note,
       openPositionCount: positions.length,

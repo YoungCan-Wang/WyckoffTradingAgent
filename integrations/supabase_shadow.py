@@ -169,6 +169,115 @@ def _upsert_account(account_id: str, as_of: date, book: ShadowBook, nav: dict[st
     ).execute()
 
 
+def topup_shadow_cash(
+    amount: float,
+    *,
+    deposit_id: str,
+    as_of: date,
+    account_id: str = SHADOW_ACCOUNT_ID,
+) -> dict[str, Any]:
+    """Idempotently credit cash and initial_capital on a shadow account without distorting PnL."""
+    if not _configured():
+        raise RuntimeError("Supabase 未配置，影子账本无法充值")
+    clean_id = str(deposit_id or "").strip()
+    if not clean_id:
+        raise ValueError("deposit_id 不能为空")
+    delta = round(float(amount), 2)
+    if delta <= 0:
+        raise ValueError("充值金额必须大于 0")
+    account_id = assert_shadow_account(account_id)
+    dep_key = f"{account_id}:deposit:{clean_id}"
+    dup = (
+        _table(TABLE_SHADOW_EVENTS).select("event_key").eq("account_id", account_id).eq("event_key", dep_key).execute()
+    )
+    if dup.data:
+        book = load_shadow_book(account_id)
+        return {"applied": False, "reason": "already_applied", "event_key": dep_key, **book_nav_summary(book)}
+
+    book = load_shadow_book(account_id)
+    prev_cash, prev_cap = round(book.cash, 2), round(book.initial_capital, 2)
+    book.cash = round(book.cash + delta, 2)
+    book.initial_capital = round(book.initial_capital + delta, 2)
+    nav = book_nav_summary(book)
+    _record_deposit_event(account_id, dep_key, clean_id, as_of, delta, prev_cash, prev_cap, book)
+    _upsert_account(account_id, as_of, book, nav)
+    _upsert_topup_nav(account_id, as_of, nav)
+    return {
+        "applied": True,
+        "event_key": dep_key,
+        "amount": delta,
+        "prev_cash": prev_cash,
+        "prev_initial_capital": prev_cap,
+        **nav,
+    }
+
+
+def book_nav_summary(book: ShadowBook) -> dict[str, float]:
+    from core.shadow_ledger import book_nav
+
+    nav = book_nav(book)
+    return {**nav, "initial_capital": round(book.initial_capital, 2)}
+
+
+def _record_deposit_event(
+    account_id: str,
+    dep_key: str,
+    deposit_id: str,
+    as_of: date,
+    delta: float,
+    prev_cash: float,
+    prev_cap: float,
+    book: ShadowBook,
+) -> None:
+    _table(TABLE_SHADOW_EVENTS).insert(
+        {
+            "event_key": dep_key,
+            "account_id": account_id,
+            "as_of": as_of.isoformat(),
+            "code": "CASH",
+            "name": "现金充值",
+            "event_type": "deposit",
+            "price": delta,
+            "qty": 1,
+            "fees": {},
+            "reason": f"cash_topup:+{delta:,.2f} (id={deposit_id})",
+            "payload": {
+                "deposit_id": deposit_id,
+                "amount": delta,
+                "prev_cash": prev_cash,
+                "new_cash": book.cash,
+                "prev_initial_capital": prev_cap,
+                "new_initial_capital": book.initial_capital,
+            },
+        }
+    ).execute()
+
+
+def _upsert_topup_nav(account_id: str, as_of: date, nav: dict[str, float]) -> None:
+    existing = (
+        _table(TABLE_SHADOW_NAV_DAILY)
+        .select("pnl_day")
+        .eq("account_id", account_id)
+        .eq("as_of", as_of.isoformat())
+        .limit(1)
+        .execute()
+        .data
+        or []
+    )
+    pnl_day = float(existing[0].get("pnl_day") or 0.0) if existing else 0.0
+    _upsert_nav(
+        account_id,
+        as_of,
+        {
+            "cash": nav["cash"],
+            "market_value": nav["market_value"],
+            "equity": nav["equity"],
+            "pnl_day": round(pnl_day, 2),
+            "pnl_total": nav["pnl_total"],
+        },
+    )
+
+
 def _replace_positions(account_id: str, book: ShadowBook) -> None:
     """先 upsert 再删多余行，避免 delete-then-insert 中段失败把仓位抹成空。
 
