@@ -297,7 +297,10 @@ def _stop_sell_plans(
             continue
         if pos.code in reserved or pos.last_mark > pos.stop_loss:
             continue
-        qty = pos.shares if pos.buy_dt is not None and pos.buy_dt < as_of else 0
+        # Plan the next-open exit even on the buy day. T+1 is enforced at fill
+        # time after unlock_t_plus_one; requiring buy_dt < as_of here skips the
+        # first sellable open and misses the stop if price recovers next day.
+        qty = int(pos.shares)
         if qty <= 0:
             continue
         plans.append(
