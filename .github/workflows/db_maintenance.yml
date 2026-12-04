@@ -5,6 +5,17 @@ on:
     # 北京时间每周六 06:20（UTC+8），在周五美股收盘后执行。
     - cron: "20 22 * * 5"
   workflow_dispatch:
+    inputs:
+      shadow_topup_amount:
+        description: "可选：给影子账户充值现金金额（元），例如 400000；非空时仅执行影子账户充值"
+        required: false
+        default: ""
+        type: string
+      shadow_topup_id:
+        description: "可选：影子账户充值幂等单号（填充值金额时必填，防重复入账）"
+        required: false
+        default: ""
+        type: string
 
 concurrency:
   group: db-maintenance-${{ github.ref }}
@@ -38,6 +49,20 @@ jobs:
           python -m pip install --upgrade pip
           pip install -e .
 
-      - name: Run DB maintenance
+      - name: Run DB maintenance or shadow cash top-up
+        env:
+          SHADOW_TOPUP_AMOUNT: ${{ github.event.inputs.shadow_topup_amount || '' }}
+          SHADOW_TOPUP_ID: ${{ github.event.inputs.shadow_topup_id || '' }}
         run: |
-          python -u scripts/db_maintenance.py
+          set -euo pipefail
+          if [ -n "${SHADOW_TOPUP_AMOUNT}" ]; then
+            if [ -z "${SHADOW_TOPUP_ID}" ]; then
+              echo "::error::shadow_topup_id is required when shadow_topup_amount is set"
+              exit 1
+            fi
+            python -u scripts/shadow_ledger_topup.py \
+              --amount "${SHADOW_TOPUP_AMOUNT}" \
+              --deposit-id "${SHADOW_TOPUP_ID}"
+          else
+            python -u scripts/db_maintenance.py
+          fi

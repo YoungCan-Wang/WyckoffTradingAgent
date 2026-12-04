@@ -155,6 +155,33 @@ describe('shadow ledger metrics', () => {
     expect(maxDrawdownPct([100, 110, 99])).toBeCloseTo((110 - 99) / 110 * 100)
   })
 
+  it('keeps unit NAV curve and drawdown continuous across a +400,000 cash top-up', () => {
+    const toppedUp: ShadowSnapshot = {
+      account: {
+        account_id: SHADOW_ACCOUNT_ID,
+        initial_capital: 500000,
+        equity: 494003.9,
+        as_of: '2026-12-05',
+      },
+      navDaily: [
+        { as_of: '2026-12-03', cash: 84317.55, market_value: 0, equity: 84317.55, pnl_day: -15682.45, pnl_total: -15682.45 },
+        { as_of: '2026-12-04', cash: 484317.55, market_value: 0, equity: 484317.55, pnl_day: 0, pnl_total: -15682.45 },
+        { as_of: '2026-12-05', cash: 360000, market_value: 134003.9, equity: 494003.9, pnl_day: 9686.35, pnl_total: -5996.1 },
+      ],
+      positions: [],
+      events: [
+        { as_of: '2026-12-04', code: 'CASH', name: '现金充值', event_type: 'deposit', price: 400000, qty: 1 },
+      ],
+    }
+    const payload = buildShadowLedgerPayload(toppedUp, 'showcase')
+    expect(payload.showcase.navCurve[0]?.nav).toBeCloseTo(0.8431755, 6)
+    expect(payload.showcase.navCurve[1]?.nav).toBeCloseTo(0.8431755, 6)
+    expect(payload.showcase.navCurve[2]?.nav).toBeCloseTo(0.8431755 * 1.02, 5)
+    expect(payload.showcase.periodPnlAmount).toBeCloseTo(-5996.1, 2)
+    expect(payload.showcase.periodPnlPct).toBeCloseTo((0.8431755 * 1.02 - 1) * 100, 3)
+    expect(payload.showcase.maxDrawdownPct).toBeCloseTo(0, 5)
+  })
+
   it('omits crude win rate when there is no closed sell', () => {
     expect(crudeWinRate(snapshot.events)).toEqual({ pct: null, note: '平仓样本不足，未计算粗胜率' })
     const withRoundTrip = [
