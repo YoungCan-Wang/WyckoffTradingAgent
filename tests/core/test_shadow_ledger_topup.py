@@ -99,6 +99,55 @@ def test_topup_shadow_cash_is_idempotent_and_preserves_pnl(monkeypatch):
     assert len(store["shadow_events"]) == 1
 
 
+def test_topup_shadow_cash_repairs_torn_write_after_event_claim(monkeypatch):
+    """Event claimed but account upsert killed mid-flight must finish on retry."""
+    store: dict[str, list[dict[str, Any]]] = {
+        "shadow_account": [
+            {
+                "account_id": SHADOW_ACCOUNT_ID,
+                "cash": 84317.55,
+                "equity": 84317.55,
+                "market_value": 0.0,
+                "initial_capital": 100000.0,
+                "as_of": "2026-12-03",
+            }
+        ],
+        "shadow_positions": [],
+        "shadow_events": [
+            {
+                "event_key": f"{SHADOW_ACCOUNT_ID}:deposit:topup-400k",
+                "account_id": SHADOW_ACCOUNT_ID,
+                "payload": {
+                    "deposit_id": "topup-400k",
+                    "amount": 400000.0,
+                    "prev_cash": 84317.55,
+                    "new_cash": 484317.55,
+                    "prev_initial_capital": 100000.0,
+                    "new_initial_capital": 500000.0,
+                },
+            }
+        ],
+        "shadow_nav_daily": [],
+    }
+    monkeypatch.setattr(supabase_shadow, "_configured", lambda: True)
+    monkeypatch.setattr(supabase_shadow, "_table", lambda name: _FakeTable(store, name))
+
+    repaired = supabase_shadow.topup_shadow_cash(400_000.0, deposit_id="topup-400k", as_of=date(2026, 12, 4))
+    assert repaired["applied"] is True
+    assert repaired["reason"] == "repaired_incomplete"
+    assert repaired["cash"] == pytest.approx(484317.55)
+    assert repaired["initial_capital"] == pytest.approx(500000.0)
+    assert repaired["pnl_total"] == pytest.approx(-15682.45)
+    assert store["shadow_account"][0]["cash"] == pytest.approx(484317.55)
+    assert store["shadow_account"][0]["initial_capital"] == pytest.approx(500000.0)
+    assert len(store["shadow_events"]) == 1
+
+    again = supabase_shadow.topup_shadow_cash(400_000.0, deposit_id="topup-400k", as_of=date(2026, 12, 4))
+    assert again["applied"] is False
+    assert again["reason"] == "already_applied"
+    assert again["cash"] == pytest.approx(484317.55)
+
+
 def test_shadow_position_sizing_scales_automatically_with_topped_up_cash():
     bars = {
         "002281": pd.DataFrame(
