@@ -3,8 +3,41 @@
 from __future__ import annotations
 
 from core.recommendation_payload import build_recommendation_payload
+from workflows import daily_job_persistence
 from workflows.daily_job_common import Step3StageResult
 from workflows.daily_job_step3 import mark_step3_outputs, parse_step3_springboards
+
+
+def test_persist_recommendations_hides_date_when_upsert_fails(monkeypatch):
+    """Upsert soft-fail must not hand recommend_date to Step3 AI marking.
+
+    mark_ai_recommendations clears non-whitelist rows for that date. If the new
+    whitelist never landed, prior same-day marks are wiped and new codes stay
+    unmarked — a broken AI pool for step4_from_supabase.
+    """
+    monkeypatch.setattr(
+        daily_job_persistence,
+        "recommendation_write_symbols",
+        lambda *_a, **_k: [{"code": "600519", "name": "贵州茅台", "initial_price": 1800.0}],
+    )
+    monkeypatch.setattr(
+        daily_job_persistence,
+        "prepare_recommendation_payload",
+        lambda recommend_date, _symbols: [{"code": 600519, "recommend_date": recommend_date}],
+    )
+    monkeypatch.setattr(daily_job_persistence, "write_recommendation_backup", lambda *_a, **_k: None)
+    monkeypatch.setattr(daily_job_persistence, "upsert_recommendation_payload", lambda _payload: False)
+
+    recommend_date, payload, ok = daily_job_persistence.persist_recommendations(
+        [{"code": "600519"}],
+        None,
+        dry_run=False,
+        trade_date="2026-12-04",
+        log_fn=lambda *_a: None,
+    )
+    assert ok is False
+    assert recommend_date is None
+    assert payload == [{"code": 600519, "recommend_date": 20261204}]
 
 
 def test_step2_payload_omits_is_ai_recommended():

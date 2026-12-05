@@ -99,7 +99,13 @@ def persist_recommendations(
             f"payload_count={len(payload)}, date={recommend_date}",
             logs_path,
         )
-        return recommend_date, payload, bool(rec_ok)
+        if not rec_ok:
+            # Soft upsert failure still used to return recommend_date. Step3 then called
+            # mark_ai_recommendations, which clears non-whitelist rows for that date.
+            # When the new whitelist codes never landed, prior same-day AI marks are wiped
+            # and the missing codes stay unmarked — step4_from_supabase sees a broken pool.
+            return None, payload, False
+        return recommend_date, payload, True
     except Exception as e:
         log_fn(f"推荐记录入库失败: {e}", logs_path)
         return None, [], False
