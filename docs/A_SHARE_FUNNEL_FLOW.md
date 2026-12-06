@@ -357,7 +357,7 @@ flowchart LR
 
 `is_ai_recommended` 只由 `mark_ai_recommendations` 在 Step3 **权威**解析后写入：Step2 的 `recommendation_tracking` upsert **不带**该字段，避免同日重跑把已标记的起跳板静默打回 `false`；Step3 失败、起跳板解析失败、Step3 输入候选为空（如硬防守 `observe_only` / `allow_ai_review=False` 未送模）、输入非空但未调用三阵营模型（RAG 全剔除 / 质量门槛无剩余 / `STEP3_SKIP_LLM` 预演）、或抽出非空但确认闸门后全部被未确认拦截时跳过标记，保留库内既有值——「未执行模型审判」状态研报、输入预演与「全被未确认滤空」都不得当成权威空池。模型在非空输入上真正跑完审判且未放行（抽出 0 只）时仍会全量清 `false`。`step4_from_supabase` 读的就是该字段。
 
-起跳板代码抽取（`extract_ops_codes_from_markdown` / `extract_operation_pool_springboards`）与三阵营 verdict 同源：同级或更浅的 Markdown 标题切出「处于起跳板」分组，并对「反面证据 / 自我质疑」标题做任意层级硬停。提示词把「反面证据与自我质疑」放在起跳板之后（`##`）；模型若仿照储备营地写成嵌套 `###`，仅靠同级切段仍会把反面证据里的储备/破产码误标 `is_ai_recommended` 并进入 Step4 AI 池。
+起跳板代码抽取（`extract_ops_codes_from_markdown` / `extract_operation_pool_springboards`）与三阵营 verdict 同源：同级或更浅的 Markdown 标题切出「处于起跳板」分组，并对「反面证据 / 自我质疑」以及「逻辑破产 / 储备营地」标题做任意层级硬停。同时忽略同一标题里并列写出多个阵营名的 TOC（例如 `# 逻辑破产 / 储备营地 / 处于起跳板`）：这类标题比后续 `##` 节更浅，若当起跳板起点会把破产/营地代码一并吞进 `is_ai_recommended`。提示词把「反面证据与自我质疑」放在起跳板之后（`##`）；模型若仿照储备营地写成嵌套 `###`，仅靠同级切段仍会把反面证据里的储备/破产码误标并进入 Step4 AI 池。结构完整性校验也要求三个阵营各有独立 Markdown 标题，单行 TOC 不算三节齐全。
 
 **LLM 配置**（workflow 默认）：
 
