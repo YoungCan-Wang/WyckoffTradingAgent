@@ -389,7 +389,7 @@
   {
     "symbol": "00053.HK",
     "code": "00053",
-    "name": "国浩集团",
+    "name": "国浩集团(一百)",
     "market": "hk",
     "asset_type": "stock",
     "currency": "HKD",
@@ -470,7 +470,7 @@
   {
     "symbol": "00065.HK",
     "code": "00065",
-    "name": "弘海高新(五千)",
+    "name": "弘海高新资源",
     "market": "hk",
     "asset_type": "stock",
     "currency": "HKD",
@@ -488,7 +488,7 @@
   {
     "symbol": "00068.HK",
     "code": "00068",
-    "name": "MANYCORE TECH",
+    "name": "群核科技",
     "market": "hk",
     "asset_type": "stock",
     "currency": "HKD",
@@ -9065,7 +9065,7 @@
   {
     "symbol": "01351.HK",
     "code": "01351",
-    "name": "辉煌明天(新)",
+    "name": "辉煌明天",
     "market": "hk",
     "asset_type": "stock",
     "currency": "HKD",
@@ -9569,7 +9569,7 @@
   {
     "symbol": "01440.HK",
     "code": "01440",
-    "name": "应星控股",
+    "name": "应星控股(新)",
     "market": "hk",
     "asset_type": "stock",
     "currency": "HKD",
@@ -11315,7 +11315,7 @@
   {
     "symbol": "01719.HK",
     "code": "01719",
-    "name": "中国通商集团",
+    "name": "中国通商(一万)",
     "market": "hk",
     "asset_type": "stock",
     "currency": "HKD",
@@ -12197,7 +12197,7 @@
   {
     "symbol": "01842.HK",
     "code": "01842",
-    "name": "植华集团(新)",
+    "name": "植华集团",
     "market": "hk",
     "asset_type": "stock",
     "currency": "HKD",
@@ -15428,7 +15428,7 @@
   {
     "symbol": "02369.HK",
     "code": "02369",
-    "name": "酷派集团(五千)",
+    "name": "酷派集团",
     "market": "hk",
     "asset_type": "stock",
     "currency": "HKD",
@@ -17822,7 +17822,7 @@
   {
     "symbol": "02899.HK",
     "code": "02899",
-    "name": "紫金矿业(五百)",
+    "name": "紫金矿业",
     "market": "hk",
     "asset_type": "stock",
     "currency": "HKD",
@@ -17868,6 +17868,15 @@
     "symbol": "03268.HK",
     "code": "03268",
     "name": "美格智能",
+    "market": "hk",
+    "asset_type": "stock",
+    "currency": "HKD",
+    "active": true
+  },
+  {
+    "symbol": "03275.HK",
+    "code": "03275",
+    "name": "微亿智造",
     "market": "hk",
     "asset_type": "stock",
     "currency": "HKD",
@@ -19307,7 +19316,7 @@
   {
     "symbol": "03993.HK",
     "code": "03993",
-    "name": "洛阳钼业(五百)",
+    "name": "洛阳钼业",
     "market": "hk",
     "asset_type": "stock",
     "currency": "HKD",
@@ -19595,7 +19604,7 @@
   {
     "symbol": "06108.HK",
     "code": "06108",
-    "name": "新锐医药(一万)",
+    "name": "新锐医药",
     "market": "hk",
     "asset_type": "stock",
     "currency": "HKD",

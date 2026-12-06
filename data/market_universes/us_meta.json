@@ -344,7 +344,7 @@
   {
     "symbol": "ABX.US",
     "code": "ABX",
-    "name": "BARRICK GOLD CORP",
+    "name": "Abacus Global Management, Inc. Class A",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -1046,7 +1046,7 @@
   {
     "symbol": "AEM.US",
     "code": "AEM",
-    "name": "伊格尔矿业",
+    "name": "AGNICO EAGLE MINES LTD",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -1119,15 +1119,6 @@
     "symbol": "AERT.US",
     "code": "AERT",
     "name": "Aeries Technology, Inc. Class A",
-    "market": "us",
-    "asset_type": "stock",
-    "currency": "USD",
-    "active": true
-  },
-  {
-    "symbol": "AES.US",
-    "code": "AES",
-    "name": "爱依斯电力",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -1325,7 +1316,7 @@
   {
     "symbol": "AGI.US",
     "code": "AGI",
-    "name": "Alamos Gold Inc.",
+    "name": "ALAMOS GOLD INC",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -1467,6 +1458,15 @@
     "active": true
   },
   {
+    "symbol": "AGXI.US",
+    "code": "AGXI",
+    "name": "Ace Green Holdings, Inc.",
+    "market": "us",
+    "asset_type": "stock",
+    "currency": "USD",
+    "active": true
+  },
+  {
     "symbol": "AGYS.US",
     "code": "AGYS",
     "name": "Agilysys, Inc.",
@@ -1515,15 +1515,6 @@
     "symbol": "AHRT.US",
     "code": "AHRT",
     "name": "AH Realty Trust, Inc.",
-    "market": "us",
-    "asset_type": "stock",
-    "currency": "USD",
-    "active": true
-  },
-  {
-    "symbol": "AHT.US",
-    "code": "AHT",
-    "name": "Ashford Hospitality Trust, Inc.",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -2999,7 +2990,7 @@
   {
     "symbol": "ANT.US",
     "code": "ANT",
-    "name": "Anthropic, PBC",
+    "name": "Anthropic",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -3098,7 +3089,7 @@
   {
     "symbol": "AP.US",
     "code": "AP",
-    "name": "安博科-匹兹堡",
+    "name": "Aboitiz 电力",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -4844,7 +4835,7 @@
   {
     "symbol": "AWK.US",
     "code": "AWK",
-    "name": "美国水业",
+    "name": "福兴集团",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -6410,7 +6401,7 @@
   {
     "symbol": "BID.US",
     "code": "BID",
-    "name": "JOINT STOCK COMMERCIAL BANK FOR INVESTMENT AND DEVELOPMENT OF VIETNAM",
+    "name": "Tribeca Strategic Acquisition Corp. Class A",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -6518,7 +6509,7 @@
   {
     "symbol": "BIP.US",
     "code": "BIP",
-    "name": "Brookfield Infrastructure Partners L.P.",
+    "name": "Brookfield Infrastructure Partners Inc.",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -7103,7 +7094,7 @@
   {
     "symbol": "BN.US",
     "code": "BN",
-    "name": "布鲁克菲尔德资产管理",
+    "name": "GROUPE DANONE",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -7167,15 +7158,6 @@
     "symbol": "BNR.US",
     "code": "BNR",
     "name": "燃石医学",
-    "market": "us",
-    "asset_type": "stock",
-    "currency": "USD",
-    "active": true
-  },
-  {
-    "symbol": "BNT.US",
-    "code": "BNT",
-    "name": "Brookfield Wealth Solutions Ltd. Class A",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -7634,7 +7616,7 @@
   {
     "symbol": "BRRK.US",
     "code": "BRRK",
-    "name": "Bluerock Acquisition Corp. II",
+    "name": "Bluerock Acquisition Corporation II Class A",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -7949,7 +7931,7 @@
   {
     "symbol": "BTI.US",
     "code": "BTI",
-    "name": "英美烟草",
+    "name": "JNB British Ameri Tobacco Fut c1",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -9207,15 +9189,6 @@
     "active": true
   },
   {
-    "symbol": "CCHH.US",
-    "code": "CCHH",
-    "name": "CCH Holdings Ltd Class A",
-    "market": "us",
-    "asset_type": "stock",
-    "currency": "USD",
-    "active": true
-  },
-  {
     "symbol": "CCI.US",
     "code": "CCI",
     "name": "冠城国际",
@@ -9803,7 +9776,7 @@
   {
     "symbol": "CG.US",
     "code": "CG",
-    "name": "凯雷集团",
+    "name": "Centerra Gold Inc",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -10757,7 +10730,7 @@
   {
     "symbol": "CLYD.US",
     "code": "CLYD",
-    "name": "Clywedog Therapeutics Holdings, Inc.",
+    "name": "Clywedog Therapeutics Holdings Inc",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -12078,15 +12051,6 @@
     "active": true
   },
   {
-    "symbol": "CRMT.US",
-    "code": "CRMT",
-    "name": "美国汽车行",
-    "market": "us",
-    "asset_type": "stock",
-    "currency": "USD",
-    "active": true
-  },
-  {
     "symbol": "CRNC.US",
     "code": "CRNC",
     "name": "Cerence Inc.",
@@ -13295,7 +13259,7 @@
   {
     "symbol": "DAVI.US",
     "code": "DAVI",
-    "name": "Davion Healthcare Plc",
+    "name": "Davion Healthcare PLC",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -14562,15 +14526,6 @@
     "active": true
   },
   {
-    "symbol": "DSGR.US",
-    "code": "DSGR",
-    "name": "Distribution Solutions Group, Inc.",
-    "market": "us",
-    "asset_type": "stock",
-    "currency": "USD",
-    "active": true
-  },
-  {
     "symbol": "DSGX.US",
     "code": "DSGX",
     "name": "Descartes Systems Group Inc.",
@@ -14843,7 +14798,7 @@
   {
     "symbol": "DXF.US",
     "code": "DXF",
-    "name": "益生科技",
+    "name": "DING SHENG XIN FINANCE CO. LIMITED",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -15581,7 +15536,7 @@
   {
     "symbol": "EL.US",
     "code": "EL",
-    "name": "雅诗兰黛",
+    "name": "ESSILORLUXOTTICA",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -15708,6 +15663,15 @@
     "symbol": "ELPW.US",
     "code": "ELPW",
     "name": "亿珑能源",
+    "market": "us",
+    "asset_type": "stock",
+    "currency": "USD",
+    "active": true
+  },
+  {
+    "symbol": "ELRY.US",
+    "code": "ELRY",
+    "name": "Elroy Air, Inc.",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -16769,7 +16733,7 @@
   {
     "symbol": "EUDA.US",
     "code": "EUDA",
-    "name": "EUDA Health Holdings Limited",
+    "name": "EUDA Health Holdings Limited Class A",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -16967,7 +16931,7 @@
   {
     "symbol": "EVRL.US",
     "code": "EVRL",
-    "name": "Everli Global Holdings",
+    "name": "Everli Global Holdings Inc.",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -17658,6 +17622,15 @@
     "active": true
   },
   {
+    "symbol": "FDVS.US",
+    "code": "FDVS",
+    "name": "Foodverse Holding Limited",
+    "market": "us",
+    "asset_type": "stock",
+    "currency": "USD",
+    "active": true
+  },
+  {
     "symbol": "FDX.US",
     "code": "FDX",
     "name": "联邦快递",
@@ -17858,7 +17831,7 @@
   {
     "symbol": "FFTT.US",
     "code": "FFTT",
-    "name": "Masonglory Limited",
+    "name": "Masonglory Limited Class A",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -18641,7 +18614,7 @@
   {
     "symbol": "FOFO.US",
     "code": "FOFO",
-    "name": "Hang Feng Technology Innovation Co., Ltd.",
+    "name": "Hang Feng Technology Innovation Co., Ltd. Class A",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -20090,7 +20063,7 @@
   {
     "symbol": "GFAI.US",
     "code": "GFAI",
-    "name": "Guardforce AI Co., Ltd.",
+    "name": "Guardforce AI Co., Ltd. Class A",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -20108,7 +20081,7 @@
   {
     "symbol": "GFI.US",
     "code": "GFI",
-    "name": "Gold Fields Limited Sponsored ADR",
+    "name": "金田集团",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -20711,7 +20684,7 @@
   {
     "symbol": "GM.US",
     "code": "GM",
-    "name": "通用汽车",
+    "name": "General Motors Company",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -21099,15 +21072,6 @@
     "symbol": "GPK.US",
     "code": "GPK",
     "name": "Graphic Packaging Holding Company",
-    "market": "us",
-    "asset_type": "stock",
-    "currency": "USD",
-    "active": true
-  },
-  {
-    "symbol": "GPMT.US",
-    "code": "GPMT",
-    "name": "Granite Point Mortgage Trust Inc.",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -21683,7 +21647,7 @@
   {
     "symbol": "GUNN.US",
     "code": "GUNN",
-    "name": "Gunnison Copper Corp. American Depositary Shares (each representing thirty (30) Common Shares)",
+    "name": "Gunnison Copper Corp. Sponsored ADR",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -22214,7 +22178,7 @@
   {
     "symbol": "HE.US",
     "code": "HE",
-    "name": "夏威夷电力",
+    "name": "Hanwei Energy Services Corp.",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -23510,7 +23474,7 @@
   {
     "symbol": "HYAC.US",
     "code": "HYAC",
-    "name": "Haymaker Acquisition Corp V Class A",
+    "name": "Haymaker Acquisition Corporation V Class A",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -23601,15 +23565,6 @@
     "symbol": "HZN.US",
     "code": "HZN",
     "name": "Bright Horizon Energy Corporation",
-    "market": "us",
-    "asset_type": "stock",
-    "currency": "USD",
-    "active": true
-  },
-  {
-    "symbol": "HZO.US",
-    "code": "HZO",
-    "name": "海上麦斯服务",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -24644,7 +24599,7 @@
   {
     "symbol": "INFY.US",
     "code": "INFY",
-    "name": "印孚瑟斯技术",
+    "name": "印孚瑟斯",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -25200,24 +25155,6 @@
     "active": true
   },
   {
-    "symbol": "IPXG.US",
-    "code": "IPXG",
-    "name": "Inflection Point Acquisition Corp. VII",
-    "market": "us",
-    "asset_type": "stock",
-    "currency": "USD",
-    "active": true
-  },
-  {
-    "symbol": "IPXGU.US",
-    "code": "IPXGU",
-    "name": "Inection Point Acquisition Corp. VII",
-    "market": "us",
-    "asset_type": "stock",
-    "currency": "USD",
-    "active": true
-  },
-  {
     "symbol": "IQ.US",
     "code": "IQ",
     "name": "爱奇艺",
@@ -25760,7 +25697,7 @@
   {
     "symbol": "JBDI.US",
     "code": "JBDI",
-    "name": "JBDI Holdings Limited",
+    "name": "JBDI Holdings Limited Class A",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -26003,7 +25940,7 @@
   {
     "symbol": "JGH.US",
     "code": "JGH",
-    "name": "Nuveen Global High Income Fund Common Shares of Beneficial Interest",
+    "name": "Nuveen Global Credit Income Fund Common Shares of Beneficial Interest",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -27623,7 +27560,7 @@
   {
     "symbol": "LASE.US",
     "code": "LASE",
-    "name": "Laser Photonics Corp.",
+    "name": "LASE Corp.",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -27884,7 +27821,7 @@
   {
     "symbol": "LEDR.US",
     "code": "LEDR",
-    "name": "Leader's Advantage Acquisition Corp.",
+    "name": "Leaders Advantage Acquisition Corp. Class A",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -28757,7 +28694,7 @@
   {
     "symbol": "LOVI.US",
     "code": "LOVI",
-    "name": "Live Oak Acquisition Corp. VI",
+    "name": "Live Oak Acquisition Corp. VI Class A",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -29441,7 +29378,7 @@
   {
     "symbol": "MAAS.US",
     "code": "MAAS",
-    "name": "华普集团",
+    "name": "麦思智能",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -29684,7 +29621,7 @@
   {
     "symbol": "MB.US",
     "code": "MB",
-    "name": "MasterBeef Group",
+    "name": "牛大人",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -29819,7 +29756,7 @@
   {
     "symbol": "MC.US",
     "code": "MC",
-    "name": "Moelis & Co. Class A",
+    "name": "LVMH ORD",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -30089,7 +30026,7 @@
   {
     "symbol": "MDRN.US",
     "code": "MDRN",
-    "name": "Modern Mining Technology Corp. Common Shares",
+    "name": "Modern Mining Technology Corp.",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -31736,7 +31673,7 @@
   {
     "symbol": "MSGR.US",
     "code": "MSGR",
-    "name": "MSG Rangers Corp. Class A",
+    "name": "MSG Rangers Corp Class A",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -31781,7 +31718,7 @@
   {
     "symbol": "MSN.US",
     "code": "MSN",
-    "name": "Emerson Radio Corp.",
+    "name": "Masan Group Corp",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -31952,7 +31889,7 @@
   {
     "symbol": "MTN.US",
     "code": "MTN",
-    "name": "Vail Resorts, Inc.",
+    "name": "MTN集团",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -32328,15 +32265,6 @@
     "active": true
   },
   {
-    "symbol": "MYND.US",
-    "code": "MYND",
-    "name": "Mynd.ai, Inc. Sponsored ADR Class A",
-    "market": "us",
-    "asset_type": "stock",
-    "currency": "USD",
-    "active": true
-  },
-  {
     "symbol": "MYO.US",
     "code": "MYO",
     "name": "Myomo, Inc.",
@@ -32447,7 +32375,7 @@
   {
     "symbol": "NAD.US",
     "code": "NAD",
-    "name": "Nuveen Quality Municipal Income Fund",
+    "name": "Nuveen Municipal Income Fund Shares of Beneficial Interest",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -32582,7 +32510,7 @@
   {
     "symbol": "NAVI.US",
     "code": "NAVI",
-    "name": "Navient Corp",
+    "name": "Navient Holdings, Inc.",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -32951,7 +32879,7 @@
   {
     "symbol": "NEA.US",
     "code": "NEA",
-    "name": "Nuveen AMT-Free Quality Municipal Income Fund Common Shares of Beneficial Interest Par Value $.01",
+    "name": "Nuveen AMT-Free Municipal Income Fund Common Shares of Beneficial Interest",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -33516,6 +33444,15 @@
     "active": true
   },
   {
+    "symbol": "NLST.US",
+    "code": "NLST",
+    "name": "Netlist, Inc.",
+    "market": "us",
+    "asset_type": "stock",
+    "currency": "USD",
+    "active": true
+  },
+  {
     "symbol": "NLY.US",
     "code": "NLY",
     "name": "Annaly资本管理",
@@ -33581,7 +33518,7 @@
   {
     "symbol": "NMI.US",
     "code": "NMI",
-    "name": "Nuveen Municipal Income Fund, Inc.",
+    "name": "Nuveen Municipal High Income Fund, Inc.",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -33930,15 +33867,6 @@
     "active": true
   },
   {
-    "symbol": "NPCT.US",
-    "code": "NPCT",
-    "name": "Nuveen Core Plus Impact Fund Common Shares of Beneficial Interest",
-    "market": "us",
-    "asset_type": "stock",
-    "currency": "USD",
-    "active": true
-  },
-  {
     "symbol": "NPK.US",
     "code": "NPK",
     "name": "National Presto工业",
@@ -34272,6 +34200,15 @@
     "active": true
   },
   {
+    "symbol": "NTH.US",
+    "code": "NTH",
+    "name": "Nth Cycle Holdings, Inc.",
+    "market": "us",
+    "asset_type": "stock",
+    "currency": "USD",
+    "active": true
+  },
+  {
     "symbol": "NTHI.US",
     "code": "NTHI",
     "name": "NeOnc Technologies Holdings, Inc.",
@@ -34571,7 +34508,7 @@
   {
     "symbol": "NVGS.US",
     "code": "NVGS",
-    "name": "Navigator Holdings Ltd.",
+    "name": "Navigator Gas plc",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -35552,7 +35489,7 @@
   {
     "symbol": "OLMA.US",
     "code": "OLMA",
-    "name": "Olema Pharmaceuticals, Inc.",
+    "name": "Olema Oncology, Inc.",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -36038,7 +35975,7 @@
   {
     "symbol": "OR.US",
     "code": "OR",
-    "name": "OR Royalties Inc.",
+    "name": "Ptt Oil And Retail",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -36722,7 +36659,7 @@
   {
     "symbol": "PARA.US",
     "code": "PARA",
-    "name": "Banzai International, Inc. Class A",
+    "name": "Parabolic Technologies, Inc. Class A",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -36803,7 +36740,7 @@
   {
     "symbol": "PAXG.US",
     "code": "PAXG",
-    "name": "Pine Tree Acquisition Corp.",
+    "name": "Pine Tree Acquisition Corp. Class A",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -36945,15 +36882,6 @@
     "active": true
   },
   {
-    "symbol": "PBK.US",
-    "code": "PBK",
-    "name": "PowerBank Corporation",
-    "market": "us",
-    "asset_type": "stock",
-    "currency": "USD",
-    "active": true
-  },
-  {
     "symbol": "PBLS.US",
     "code": "PBLS",
     "name": "Parabilis Medicines, Inc.",
@@ -36983,7 +36911,7 @@
   {
     "symbol": "PBT.US",
     "code": "PBT",
-    "name": "Permian Basin Royalty Trust",
+    "name": "PBT Land and Minerals, Inc. Class A",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -38583,6 +38511,15 @@
     "active": true
   },
   {
+    "symbol": "POWB.US",
+    "code": "POWB",
+    "name": "PowerBank Corporation",
+    "market": "us",
+    "asset_type": "stock",
+    "currency": "USD",
+    "active": true
+  },
+  {
     "symbol": "POWI.US",
     "code": "POWI",
     "name": "帕沃英蒂格盛",
@@ -39008,7 +38945,7 @@
   {
     "symbol": "PRU.US",
     "code": "PRU",
-    "name": "保德信金融",
+    "name": "PERSEUS MINING LTD",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -39117,15 +39054,6 @@
     "symbol": "PSN.US",
     "code": "PSN",
     "name": "Parsons Corporation",
-    "market": "us",
-    "asset_type": "stock",
-    "currency": "USD",
-    "active": true
-  },
-  {
-    "symbol": "PSNL.US",
-    "code": "PSNL",
-    "name": "Personalis, Inc.",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -39755,7 +39683,7 @@
   {
     "symbol": "QSPC.US",
     "code": "QSPC",
-    "name": "Quantum Space, Inc. Class A-1",
+    "name": "Quantum Space, Inc Class A",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -39954,6 +39882,15 @@
     "symbol": "RACE.US",
     "code": "RACE",
     "name": "法拉利",
+    "market": "us",
+    "asset_type": "stock",
+    "currency": "USD",
+    "active": true
+  },
+  {
+    "symbol": "RACV.US",
+    "code": "RACV",
+    "name": "Research Alliance Corp. V",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -42149,7 +42086,7 @@
   {
     "symbol": "SAEN.US",
     "code": "SAEN",
-    "name": "Genenta Science S.p.A.",
+    "name": "Genenta Science SpA Sponsored ADR",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -42662,7 +42599,7 @@
   {
     "symbol": "SCQC.US",
     "code": "SCQC",
-    "name": "SPACCircle Acquisition Corp.",
+    "name": "SPACCircle Acquisition Corp. Class A",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -43202,7 +43139,7 @@
   {
     "symbol": "SGP.US",
     "code": "SGP",
-    "name": "Synergy Grid & Development Phils Inc",
+    "name": "SpyGlass Pharma, Inc.",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -43596,15 +43533,6 @@
     "active": true
   },
   {
-    "symbol": "SITC.US",
-    "code": "SITC",
-    "name": "SITE Centers Corp.",
-    "market": "us",
-    "asset_type": "stock",
-    "currency": "USD",
-    "active": true
-  },
-  {
     "symbol": "SITE.US",
     "code": "SITE",
     "name": "SiteOne Landscape Supply, Inc.",
@@ -43839,15 +43767,6 @@
     "active": true
   },
   {
-    "symbol": "SLE.US",
-    "code": "SLE",
-    "name": "Super League Enterprise, Inc.",
-    "market": "us",
-    "asset_type": "stock",
-    "currency": "USD",
-    "active": true
-  },
-  {
     "symbol": "SLF.US",
     "code": "SLF",
     "name": "永明金融",
@@ -43913,7 +43832,7 @@
   {
     "symbol": "SLMT.US",
     "code": "SLMT",
-    "name": "Brera Holdings PLC Class B",
+    "name": "Solmate Infrastructure Public Limited Company Class B",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -44291,7 +44210,7 @@
   {
     "symbol": "SNDK.US",
     "code": "SNDK",
-    "name": "Sandisk Corporation",
+    "name": "闪迪",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -45128,7 +45047,7 @@
   {
     "symbol": "SRXH.US",
     "code": "SRXH",
-    "name": "SRX Health Solutions, Inc.",
+    "name": "SRX Global Inc.",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -45264,15 +45183,6 @@
     "symbol": "SSRM.US",
     "code": "SSRM",
     "name": "SSR Mining Inc",
-    "market": "us",
-    "asset_type": "stock",
-    "currency": "USD",
-    "active": true
-  },
-  {
-    "symbol": "SST.US",
-    "code": "SST",
-    "name": "System1, Inc. Class A",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -45497,7 +45407,7 @@
   {
     "symbol": "STLA.US",
     "code": "STLA",
-    "name": "Stellantis N.V.",
+    "name": "STELLANTIS",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -45777,6 +45687,15 @@
     "symbol": "SUNS.US",
     "code": "SUNS",
     "name": "Sunrise Realty Trust, Inc.",
+    "market": "us",
+    "asset_type": "stock",
+    "currency": "USD",
+    "active": true
+  },
+  {
+    "symbol": "SUPA.US",
+    "code": "SUPA",
+    "name": "Superplanet, Inc.",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -46737,15 +46656,6 @@
     "active": true
   },
   {
-    "symbol": "TECH.US",
-    "code": "TECH",
-    "name": "Bio-Techne Corporation",
-    "market": "us",
-    "asset_type": "stock",
-    "currency": "USD",
-    "active": true
-  },
-  {
     "symbol": "TECK.US",
     "code": "TECK",
     "name": "泰克资源",
@@ -47414,7 +47324,7 @@
   {
     "symbol": "TM.US",
     "code": "TM",
-    "name": "丰田汽车",
+    "name": "TELEKOM MALAYSIA",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -48719,7 +48629,7 @@
   {
     "symbol": "TXG.US",
     "code": "TXG",
-    "name": "10x Genomics Inc Class A",
+    "name": "Torex Gold Resources Inc",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -48755,7 +48665,7 @@
   {
     "symbol": "TXR.US",
     "code": "TXR",
-    "name": "Torex Resources Inc. Common Shares",
+    "name": "Torex Resources Inc.",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -49779,15 +49689,6 @@
     "active": true
   },
   {
-    "symbol": "VAL.US",
-    "code": "VAL",
-    "name": "Valaris Ltd.",
-    "market": "us",
-    "asset_type": "stock",
-    "currency": "USD",
-    "active": true
-  },
-  {
     "symbol": "VALE.US",
     "code": "VALE",
     "name": "淡水河谷",
@@ -50618,7 +50519,7 @@
   {
     "symbol": "VOD.US",
     "code": "VOD",
-    "name": "沃达丰",
+    "name": "沃达康集团",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -51536,7 +51437,7 @@
   {
     "symbol": "WFRD.US",
     "code": "WFRD",
-    "name": "Weatherford International plc",
+    "name": "Weatherford International Corp",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -51968,7 +51869,7 @@
   {
     "symbol": "WPM.US",
     "code": "WPM",
-    "name": "Wheaton Precious Metals Corp",
+    "name": "Wheaton Precious Metals Corp.",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -52823,7 +52724,7 @@
   {
     "symbol": "XTER.US",
     "code": "XTER",
-    "name": "Karman Line Acquisition Corp. Class A",
+    "name": "Xterax Corporation II Class A",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -53678,7 +53579,7 @@
   {
     "symbol": "ZYN.US",
     "code": "ZYN",
-    "name": "PTL LTD",
+    "name": "长安能源",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
