@@ -201,6 +201,31 @@ def test_parse_step3_springboards_system_fallback_only_is_not_authoritative():
     assert parse_step3_springboards(report, symbols, None) is None
 
 
+def test_parse_step3_springboards_multi_camp_toc_does_not_poison_ai_pool():
+    """H1 TOC naming all three camps must not mark 逻辑破产/储备营地 as springboard."""
+    report = (
+        "# 三阵营审判：逻辑破产 / 储备营地 / 处于起跳板\n\n"
+        "## 💀 逻辑破产 (Invalidated)\n- 000001 放量破位\n\n"
+        "## ⏳ 储备营地 (Building Cause)\n- 600000 等待回踩\n\n"
+        "## 🏹 处于起跳板 (On the Springboard)\n- 600519 确认起跳\n"
+    )
+    symbols = [
+        {"code": "600519", "signal_status": "confirmed"},
+        {"code": "000001", "signal_status": "confirmed"},
+        {"code": "600000", "signal_status": "confirmed"},
+    ]
+    result = parse_step3_springboards(report, symbols, None)
+    assert result is not None
+    codes, _updates = result
+    assert codes == ["600519"]
+
+
+def test_parse_step3_springboards_toc_only_heading_is_not_authoritative():
+    report = "# 逻辑破产 / 储备营地 / 处于起跳板\n- 600519 误入\n"
+    symbols = [{"code": "600519", "signal_status": "confirmed"}]
+    assert parse_step3_springboards(report, symbols, None) is None
+
+
 def test_run_step3_stage_empty_input_does_not_authoritative_mark():
     from workflows.daily_job_step3 import run_step3_stage
 

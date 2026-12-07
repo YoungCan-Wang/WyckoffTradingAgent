@@ -176,6 +176,31 @@ class TestReportBuilder:
             "600003": "springboard",
         }
 
+    def test_extract_ops_codes_ignores_multi_camp_toc_heading(self):
+        from tools.report_parser import extract_operation_pool_codes, extract_step3_verdicts
+
+        # Models often open with an H1 TOC naming all three camps. That heading is
+        # shallower than ## sections, so a naive start match would swallow 逻辑破产
+        # and 储备营地 codes into is_ai_recommended / Step4 AI pool.
+        report = """# 三阵营审判：逻辑破产 / 储备营地 / 处于起跳板
+
+## 💀 逻辑破产 (Invalidated)
+- 000001 放量破位
+
+## ⏳ 储备营地 (Building Cause)
+- 600000 等待回踩
+
+## 🏹 处于起跳板 (On the Springboard)
+- 600519 确认起跳
+"""
+        allowed = ["000001", "600000", "600519"]
+        assert extract_operation_pool_codes(report, allowed) == ["600519"]
+        assert extract_step3_verdicts(report, allowed) == {
+            "000001": "invalidated",
+            "600000": "building",
+            "600519": "springboard",
+        }
+
     def test_extract_ops_codes_empty_report(self):
         from tools.report_parser import extract_ops_codes_from_markdown
 

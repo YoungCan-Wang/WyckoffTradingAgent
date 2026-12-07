@@ -23,9 +23,25 @@ OPERATION_POOL_KEYS = (
 INVALIDATED_POOL_KEYS = ("\u903b\u8f91\u7834\u4ea7", "invalidated")
 BUILDING_POOL_KEYS = ("\u50a8\u5907\u8425\u5730", "building cause")
 SPRINGBOARD_POOL_KEYS = ("\u8d77\u8df3\u677f", "springboard")
+INVALIDATED_HEADING_TOKENS = ("逻辑破产", "Invalidated")
+BUILDING_HEADING_TOKENS = ("储备营地", "Building Cause")
+SPRINGBOARD_HEADING_TOKENS = ("处于起跳板", "On the Springboard")
+_CAMP_HEADING_GROUPS = (
+    INVALIDATED_HEADING_TOKENS,
+    BUILDING_HEADING_TOKENS,
+    SPRINGBOARD_HEADING_TOKENS,
+)
 # Prompt puts 反面证据 after 起跳板; models often nest it as ### under ## 起跳板
 # (mirroring 储备营地's ### 近就绪). Peer-level cut alone would keep reading those codes.
-SPRINGBOARD_END_TOKENS = ("反面证据", "Counterevidence", "自我质疑")
+# Sibling camp names are hard stops too: a TOC H1 naming all three camps must not
+# keep absorbing 逻辑破产 / 储备营地 codes into the springboard / AI pool.
+SPRINGBOARD_END_TOKENS = (
+    "反面证据",
+    "Counterevidence",
+    "自我质疑",
+    *INVALIDATED_HEADING_TOKENS,
+    *BUILDING_HEADING_TOKENS,
+)
 
 # LLM \u4e09\u5206\u7c7b\u5224\u5b9a\uff0c\u7528\u4e8e\u4e8b\u540e\u8bc4\u4f30 LLM \u662f\u5426\u771f\u7684\u6709\u533a\u5206\u5ea6\u3002
 # \u53ea\u6709\u628a\u300c\u88ab\u5426\u51b3\u7684\u300d\u4e5f\u8bb0\u5f55\u4e0b\u6765\uff0c\u624d\u80fd\u56de\u7b54"\u62e6\u5bf9\u4e86\u5417"\u2014\u2014\u6b64\u524d\u4ec5\u6807\u8bb0\u653e\u884c\u7684
@@ -33,6 +49,24 @@ SPRINGBOARD_END_TOKENS = ("反面证据", "Counterevidence", "自我质疑")
 STEP3_VERDICT_INVALIDATED = "invalidated"
 STEP3_VERDICT_BUILDING = "building"
 STEP3_VERDICT_SPRINGBOARD = "springboard"
+
+
+def _heading_has_token(line: str, tokens: tuple[str, ...]) -> bool:
+    lower = str(line or "").lower()
+    return any(token.lower() in lower for token in tokens)
+
+
+def is_exclusive_camp_heading(line: str, start_tokens: tuple[str, ...]) -> bool:
+    """True only when a Markdown heading names one camp, not a multi-camp TOC title."""
+    if not _heading_has_token(line, start_tokens):
+        return False
+    start_lower = {token.lower() for token in start_tokens}
+    for group in _CAMP_HEADING_GROUPS:
+        if {token.lower() for token in group} == start_lower:
+            continue
+        if _heading_has_token(line, group):
+            return False
+    return True
 
 
 def extract_invalidated_codes(
@@ -45,7 +79,7 @@ def extract_invalidated_codes(
     codes = _extract_markdown_section_codes(
         report,
         allowed_set,
-        start_tokens=("逻辑破产", "Invalidated"),
+        start_tokens=INVALIDATED_HEADING_TOKENS,
     )
     for code in _extract_structured_section_codes(report, allowed_set, INVALIDATED_POOL_KEYS):
         if code not in codes:
@@ -72,14 +106,14 @@ def extract_step3_verdicts(
     # 裸匹配「起跳板 / Springboard」会命中储备营地下常见的「近就绪（接近起跳板）」
     # 子标题；再叠加“更深标题不切分组”，这些本应 building 的代码会被写成 springboard。
     buckets = (
-        (STEP3_VERDICT_BUILDING, ("储备营地", "Building Cause"), BUILDING_POOL_KEYS, ()),
+        (STEP3_VERDICT_BUILDING, BUILDING_HEADING_TOKENS, BUILDING_POOL_KEYS, ()),
         (
             STEP3_VERDICT_SPRINGBOARD,
-            ("处于起跳板", "On the Springboard"),
+            SPRINGBOARD_HEADING_TOKENS,
             SPRINGBOARD_POOL_KEYS,
             SPRINGBOARD_END_TOKENS,
         ),
-        (STEP3_VERDICT_INVALIDATED, ("逻辑破产", "Invalidated"), INVALIDATED_POOL_KEYS, ()),
+        (STEP3_VERDICT_INVALIDATED, INVALIDATED_HEADING_TOKENS, INVALIDATED_POOL_KEYS, ()),
     )
     verdicts: dict[str, str] = {}
     for verdict, md_tokens, struct_keys, end_tokens in buckets:
@@ -106,13 +140,13 @@ def _extract_markdown_section_codes(
         line = str(raw_line or "").strip()
         if line.startswith("#"):
             level = len(line) - len(line.lstrip("#"))
-            if any(token.lower() in line.lower() for token in start_tokens):
+            if is_exclusive_camp_heading(line, start_tokens):
                 in_section = True
                 section_level = level
                 continue
             # Hard stop tokens cut at any depth: nested ### 反面证据 under ## 起跳板
             # must not keep feeding reserve/invalidated codes into the springboard pool.
-            if in_section and end_tokens and any(token.lower() in line.lower() for token in end_tokens):
+            if in_section and end_tokens and _heading_has_token(line, end_tokens):
                 in_section = False
                 continue
             # 更深层级的子标题（如储备营地下的「近就绪 / 早期」）不结束当前分组，
@@ -244,7 +278,7 @@ def extract_ops_codes_from_markdown(report: str, allowed_codes: set[str]) -> lis
     return _extract_markdown_section_codes(
         report,
         allowed_codes,
-        start_tokens=("处于起跳板", "On the Springboard"),
+        start_tokens=SPRINGBOARD_HEADING_TOKENS,
         end_tokens=SPRINGBOARD_END_TOKENS,
     )
 
@@ -283,7 +317,7 @@ def extract_operation_pool_springboards(
     section_level = 0
     current_code = ""
     out: dict[str, dict[str, object]] = {}
-    start_tokens = ("处于起跳板", "On the Springboard")
+    start_tokens = SPRINGBOARD_HEADING_TOKENS
 
     for raw_line in lines:
         line = str(raw_line or "").strip()
@@ -291,11 +325,11 @@ def extract_operation_pool_springboards(
             continue
         if line.startswith("#"):
             level = len(line) - len(line.lstrip("#"))
-            if any(token.lower() in line.lower() for token in start_tokens):
+            if is_exclusive_camp_heading(line, start_tokens):
                 in_ops_section = True
                 section_level = level
                 continue
-            if in_ops_section and any(token.lower() in line.lower() for token in SPRINGBOARD_END_TOKENS):
+            if in_ops_section and _heading_has_token(line, SPRINGBOARD_END_TOKENS):
                 in_ops_section = False
                 continue
             if in_ops_section and level <= section_level:
