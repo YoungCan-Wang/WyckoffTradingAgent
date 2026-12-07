@@ -187,18 +187,26 @@ def topup_shadow_cash(
         raise ValueError("充值金额必须大于 0")
     account_id = assert_shadow_account(account_id)
     dep_key = f"{account_id}:deposit:{clean_id}"
-    dup = (
-        _table(TABLE_SHADOW_EVENTS).select("event_key").eq("account_id", account_id).eq("event_key", dep_key).execute()
+    existing = (
+        _table(TABLE_SHADOW_EVENTS)
+        .select("event_key,payload")
+        .eq("account_id", account_id)
+        .eq("event_key", dep_key)
+        .limit(1)
+        .execute()
+        .data
+        or []
     )
-    if dup.data:
-        book = load_shadow_book(account_id)
-        return {"applied": False, "reason": "already_applied", "event_key": dep_key, **book_nav_summary(book)}
+    if existing:
+        # Event is the claim token and may land before cash/nav; finish a torn write on retry.
+        return _reconcile_existing_topup(account_id, dep_key, as_of, existing[0])
 
     book = load_shadow_book(account_id)
     prev_cash, prev_cap = round(book.cash, 2), round(book.initial_capital, 2)
     book.cash = round(book.cash + delta, 2)
     book.initial_capital = round(book.initial_capital + delta, 2)
     nav = book_nav_summary(book)
+    # Claim deposit_id before mutating balances so a crash mid-write can repair via reconcile.
     _record_deposit_event(account_id, dep_key, clean_id, as_of, delta, prev_cash, prev_cap, book)
     _upsert_account(account_id, as_of, book, nav)
     _upsert_topup_nav(account_id, as_of, nav)
@@ -210,6 +218,37 @@ def topup_shadow_cash(
         "prev_initial_capital": prev_cap,
         **nav,
     }
+
+
+def _reconcile_existing_topup(
+    account_id: str,
+    dep_key: str,
+    as_of: date,
+    event_row: dict[str, Any],
+) -> dict[str, Any]:
+    payload = event_row.get("payload") if isinstance(event_row.get("payload"), dict) else {}
+    expected_cap = round(float(payload.get("new_initial_capital") or 0.0), 2)
+    expected_delta = round(float(payload.get("amount") or 0.0), 2)
+    book = load_shadow_book(account_id)
+    # initial_capital only rises via top-up, so it is the durable "balances landed" signal.
+    if expected_cap > 0 and round(book.initial_capital, 2) + 0.01 < expected_cap:
+        need = round(expected_cap - book.initial_capital, 2)
+        prev_cash, prev_cap = round(book.cash, 2), round(book.initial_capital, 2)
+        book.cash = round(book.cash + need, 2)
+        book.initial_capital = expected_cap
+        nav = book_nav_summary(book)
+        _upsert_account(account_id, as_of, book, nav)
+        _upsert_topup_nav(account_id, as_of, nav)
+        return {
+            "applied": True,
+            "reason": "repaired_incomplete",
+            "event_key": dep_key,
+            "amount": expected_delta or need,
+            "prev_cash": prev_cash,
+            "prev_initial_capital": prev_cap,
+            **nav,
+        }
+    return {"applied": False, "reason": "already_applied", "event_key": dep_key, **book_nav_summary(book)}
 
 
 def book_nav_summary(book: ShadowBook) -> dict[str, float]:
