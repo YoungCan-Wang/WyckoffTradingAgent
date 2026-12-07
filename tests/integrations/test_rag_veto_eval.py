@@ -63,7 +63,7 @@ class TestScanOneFailClosed:
         monkeypatch.setattr(
             mod,
             "_fetch_news_akshare",
-            lambda _code: [{"title": "重大事项公告", "content": "公司被证监会立案调查"}],
+            lambda _code, as_of_day=None: [{"title": "重大事项公告", "content": "公司被证监会立案调查"}],
         )
 
         result = mod._scan_one("000001", "平安银行", KEYWORDS)
@@ -94,7 +94,7 @@ class TestScanOneFailClosed:
         monkeypatch.setattr(
             mod,
             "_fetch_news_akshare",
-            lambda _code: [{"title": "澄清公告", "content": "公司澄清未被证监会立案调查"}],
+            lambda _code, as_of_day=None: [{"title": "澄清公告", "content": "公司澄清未被证监会立案调查"}],
         )
         monkeypatch.setattr(llm_client, "call_llm", fake_call_llm)
 
@@ -224,7 +224,7 @@ def test_scan_one_fetches_remote_news(monkeypatch):
     monkeypatch.setattr(
         mod,
         "_fetch_news_akshare",
-        lambda _code: [
+        lambda _code, as_of_day=None: [
             {"title": "公司公告", "url": "https://example.com/a"},
             {"title": "监管立案调查", "url": "https://example.com/b"},
         ],
@@ -241,7 +241,7 @@ def test_scan_one_falls_back_to_fuyao_when_akshare_empty_or_errors(monkeypatch):
     from integrations import fuyao_client
     from integrations import rag_veto as mod
 
-    def _raise_akshare(_code: str):
+    def _raise_akshare(_code: str, as_of_day=None):
         raise RuntimeError("eastmoney connection reset")
 
     monkeypatch.setattr(mod, "_fetch_news_akshare", _raise_akshare)
@@ -273,7 +273,7 @@ def test_scan_one_does_not_call_fuyao_when_akshare_has_news(monkeypatch):
     monkeypatch.setattr(
         mod,
         "_fetch_news_akshare",
-        lambda _code: [{"title": "日常经营公告", "content": "一切正常", "url": "https://em/1"}],
+        lambda _code, as_of_day=None: [{"title": "日常经营公告", "content": "一切正常", "url": "https://em/1"}],
     )
     monkeypatch.setattr(
         fuyao_client,
@@ -285,3 +285,48 @@ def test_scan_one_does_not_call_fuyao_when_akshare_has_news(monkeypatch):
 
     assert result.search_source == "akshare"
     assert result.veto is False
+
+
+def test_akshare_news_replay_drops_future_and_undated_rows(monkeypatch):
+    """END_CALENDAR_DAY replay must not look-ahead-veto with post-as-of Eastmoney headlines."""
+    import sys
+    from datetime import date
+    from types import SimpleNamespace
+
+    import pandas as pd
+
+    from integrations import rag_veto as mod
+
+    monkeypatch.setenv("END_CALENDAR_DAY", "2026-06-01")
+    frame = pd.DataFrame(
+        [
+            {"新闻标题": "同期立案调查", "新闻内容": "2026-05-30 公告", "发布时间": "2026-05-30 10:00:00"},
+            {"新闻标题": "未来立案调查", "新闻内容": "回放后才发布", "发布时间": "2026-11-20 09:00:00"},
+            {"新闻标题": "无时间戳立案调查", "新闻内容": "缺发布时间", "发布时间": None},
+        ]
+    )
+    monkeypatch.setitem(sys.modules, "akshare", SimpleNamespace(stock_news_em=lambda symbol: frame))
+
+    rows = mod._fetch_news_akshare("600000", as_of_day=date(2026, 6, 1))
+    assert [row["title"] for row in rows] == ["同期立案调查"]
+
+
+def test_merged_news_passes_explicit_as_of_to_akshare(monkeypatch):
+    from datetime import date
+
+    from integrations import rag_veto as mod
+
+    monkeypatch.setenv("END_CALENDAR_DAY", "2026-06-01")
+    seen: dict[str, object] = {}
+
+    def _fake_akshare(code: str, *, as_of_day=None):
+        seen["code"] = code
+        seen["as_of_day"] = as_of_day
+        return [{"title": "同期立案调查", "content": "x", "url": "https://em/asof"}]
+
+    monkeypatch.setattr(mod, "_fetch_news_akshare", _fake_akshare)
+    news, source, errors = mod._fetch_merged_news("600000", "浦发银行")
+    assert source == "akshare"
+    assert errors == []
+    assert seen == {"code": "600000", "as_of_day": date(2026, 6, 1)}
+    assert news[0]["title"] == "同期立案调查"

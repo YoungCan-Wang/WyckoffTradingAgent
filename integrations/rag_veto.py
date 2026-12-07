@@ -11,8 +11,10 @@ import re
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
+from datetime import time as dt_time
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from utils.env import env_bool
 
@@ -51,6 +53,7 @@ RAG_SEMANTIC_BASE_URL = os.getenv("RAG_SEMANTIC_BASE_URL", "").strip()
 RAG_SEMANTIC_PROVIDER = os.getenv("RAG_SEMANTIC_PROVIDER", "").strip().lower()
 _STAR_ST_PATTERN = re.compile(r"(?<![a-z0-9])(?:\*|＊)st\s*[\u4e00-\u9fff]", re.IGNORECASE)
 _ST_PATTERN = re.compile(r"(?<![a-z0-9\*＊])st\s*[\u4e00-\u9fff]", re.IGNORECASE)
+_SHANGHAI = ZoneInfo("Asia/Shanghai")
 
 
 @dataclass
@@ -174,26 +177,58 @@ def _st_mentions_this_stock(text: str, code: str, name: str) -> bool:
     return bool(re.search(rf"(?:\*|＊)?st\s*{re.escape(prefix)}", text, re.IGNORECASE))
 
 
-def _fetch_news_akshare(code: str) -> list[dict[str, str]]:
-    """通过 akshare 拉取东方财富个股新闻，返回近 N 天内的条目。"""
+def _explicit_end_calendar_day() -> date | None:
+    """Only an explicit END_CALENDAR_DAY is historical replay; live T/T-1 is not."""
+    raw = (os.getenv("END_CALENDAR_DAY") or "").strip()
+    if not raw:
+        return None
+    try:
+        return datetime.strptime(raw, "%Y-%m-%d").date()
+    except ValueError:
+        return None
+
+
+def _news_window_bounds(as_of_day: date | None) -> tuple[datetime, datetime | None, bool]:
+    lookback = max(RAG_NEWS_LOOKBACK_DAYS, 1)
+    if as_of_day is None:
+        return datetime.now(UTC) - timedelta(days=lookback), None, False
+    anchor_end = datetime.combine(as_of_day, dt_time(23, 59, 59, 999000), tzinfo=_SHANGHAI)
+    return anchor_end - timedelta(days=lookback), anchor_end, True
+
+
+def _parse_news_publish_time(raw: Any) -> datetime | None:
+    if not raw:
+        return None
+    try:
+        dt = datetime.fromisoformat(str(raw))
+    except Exception:
+        logger.debug("failed to parse news publish time", exc_info=True)
+        return None
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=_SHANGHAI)
+    return dt
+
+
+def _fetch_news_akshare(code: str, *, as_of_day: date | None = None) -> list[dict[str, str]]:
+    """通过 akshare 拉取东方财富个股新闻，返回近 N 天内的条目。
+
+    Explicit ``END_CALENDAR_DAY`` replay uses a closed [as_of-lookback, as_of] window and
+    drops undated rows so future headlines cannot look-ahead-veto historical Step3.
+    """
     import akshare as ak
 
-    cutoff = datetime.now(UTC) - timedelta(days=max(RAG_NEWS_LOOKBACK_DAYS, 1))
+    cutoff, anchor_end, strict_ts = _news_window_bounds(as_of_day)
     df = ak.stock_news_em(symbol=code)
     if df is None or df.empty:
         return []
     results: list[dict[str, str]] = []
     for _, row in df.iterrows():
-        pub_time = row.get("发布时间")
-        if pub_time:
-            try:
-                dt = datetime.fromisoformat(str(pub_time))
-                if dt.tzinfo is None:
-                    dt = dt.replace(tzinfo=timezone(timedelta(hours=8)))
-                if dt < cutoff:
-                    continue
-            except Exception:
-                logger.debug("failed to parse news publish time", exc_info=True)
+        dt = _parse_news_publish_time(row.get("发布时间"))
+        if dt is None:
+            if strict_ts:
+                continue
+        elif dt < cutoff or (anchor_end is not None and dt > anchor_end):
+            continue
         results.append(
             {
                 "title": str(row.get("新闻标题", "")).strip(),
@@ -401,32 +436,32 @@ def _merge_news(*batches: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return sorted(merged, key=lambda item: str(item.get("pub_date") or item.get("date") or ""), reverse=True)
 
 
-def _fetch_news_fuyao_fallback(code: str) -> list[dict[str, str]]:
+def _fetch_news_fuyao_fallback(code: str, *, as_of_day: date | None = None) -> list[dict[str, str]]:
     from integrations.fuyao_client import fetch_fuyao_stock_timeline_news, resolve_fuyao_api_key
-    from utils.trading_clock import resolve_end_calendar_day
 
     if not resolve_fuyao_api_key():
         return []
     return fetch_fuyao_stock_timeline_news(
         code,
         lookback_days=max(RAG_NEWS_LOOKBACK_DAYS, 1),
-        as_of_day=resolve_end_calendar_day(),
+        as_of_day=as_of_day,
     )
 
 
 def _fetch_merged_news(code: str, name: str) -> tuple[list[dict[str, Any]], str, list[str]]:
     _ = name
+    as_of_day = _explicit_end_calendar_day()
     remote_news: list[dict[str, Any]] = []
     errors: list[str] = []
     try:
-        remote_news = _fetch_news_akshare(code)
+        remote_news = _fetch_news_akshare(code, as_of_day=as_of_day)
     except Exception as exc:
         errors.append(f"akshare:{exc}")
         logger.debug("[rag_veto] akshare news fetch failed for %s: %s", code, exc)
     if remote_news:
         return _merge_news(remote_news), "akshare", errors
     try:
-        fallback_news = _fetch_news_fuyao_fallback(code)
+        fallback_news = _fetch_news_fuyao_fallback(code, as_of_day=as_of_day)
     except Exception as exc:
         errors.append(f"fuyao:{exc}")
         logger.debug("[rag_veto] fuyao fallback news fetch failed for %s: %s", code, exc)
