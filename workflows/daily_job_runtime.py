@@ -163,16 +163,20 @@ def daily_job_backstop_should_skip(logs_path: str | None, log_fn: Callable) -> b
 
         trade_date = latest_trade_date_str()
         signal_row = load_market_signal_daily(trade_date) or {}
-        regime = str(signal_row.get("regime") or "").strip()
+        # Writer persists benchmark_regime (see benchmark_context_payload); "regime" is never stored.
+        regime = str(signal_row.get("benchmark_regime") or "").strip()
         if not regime:
             log_fn(f"幂等检查: {trade_date} 盘后市场信号尚未落库，继续执行", logs_path)
             return False
         counts = count_daily_observation_completion(trade_date, market="cn")
         if counts is None:
             return False
-        any_obs, graded_obs = counts
-        if any_obs > 0 and graded_obs == 0:
-            log_fn(f"幂等检查: {trade_date} Step3 起跳板分级未完成，继续补跑", logs_path)
+        any_obs, step3_done = counts
+        # benchmark_regime is written in Step2 before observations. Zero rows means Step3
+        # persistence never landed. step3_done requires authoritative AI mark / verdict —
+        # non-null springboard_grade alone is Step2 scoring and must not skip repair.
+        if any_obs == 0 or step3_done == 0:
+            log_fn(f"幂等检查: {trade_date} Step3 结果未完整落库，继续补跑", logs_path)
             return False
         log_fn(f"幂等检查: {trade_date} 主漏斗与 Step3 结果已完整落库(regime={regime})，跳过重复执行", logs_path)
         return True
