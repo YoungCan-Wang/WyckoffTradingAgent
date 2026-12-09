@@ -158,20 +158,6 @@ def persist_shadow_session(
     _upsert_nav(account_id, as_of, nav)
 
 
-def _upsert_account(account_id: str, as_of: date, book: ShadowBook, nav: dict[str, float]) -> None:
-    _table(TABLE_SHADOW_ACCOUNT).upsert(
-        {
-            "account_id": account_id,
-            "cash": nav["cash"],
-            "equity": nav["equity"],
-            "market_value": nav["market_value"],
-            "initial_capital": book.initial_capital,
-            "as_of": as_of.isoformat(),
-        },
-        on_conflict="account_id",
-    ).execute()
-
-
 def _account_row(as_of: date, book: ShadowBook, nav: dict[str, float]) -> dict[str, Any]:
     return {
         "cash": nav["cash"],
