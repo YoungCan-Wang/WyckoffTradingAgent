@@ -21,6 +21,7 @@ from integrations.supabase_base import require_server_write_context
 logger = logging.getLogger(__name__)
 
 _PAGE_SIZE = 1000
+_ACCOUNT_CAS_ATTEMPTS = 5
 
 _LIVE_TABLES = frozenset({"portfolios", "portfolio_positions", "trade_orders", "daily_nav"})
 _SHADOW_TABLES = frozenset(
@@ -149,7 +150,9 @@ def persist_shadow_session(
     # 先落计划状态再改账本：plan status 是成交幂等闸。若先写 cash/positions
     # 再 upsert plans 失败，下次 load_planned 仍会捞到旧 planned，买单被再兑一次。
     _upsert_plans(account_id, fills + new_plans)
-    _upsert_account(account_id, as_of, book, nav)
+    # topup_shadow_cash 与本函数都对 cash/initial_capital 做绝对写。无 CAS 时：
+    # 充值读到成交前现金再写回 → 白嫖持仓；或本函数后写 → 抹掉已 claim 的充值。
+    nav = _persist_account_with_topup_cas(account_id, as_of, book, nav)
     _replace_positions(account_id, book)
     _insert_events(account_id, as_of, fills)
     _upsert_nav(account_id, as_of, nav)
@@ -167,6 +170,77 @@ def _upsert_account(account_id: str, as_of: date, book: ShadowBook, nav: dict[st
         },
         on_conflict="account_id",
     ).execute()
+
+
+def _account_row(as_of: date, book: ShadowBook, nav: dict[str, float]) -> dict[str, Any]:
+    return {
+        "cash": nav["cash"],
+        "equity": nav["equity"],
+        "market_value": nav["market_value"],
+        "initial_capital": book.initial_capital,
+        "as_of": as_of.isoformat(),
+    }
+
+
+def _read_account_money(account_id: str) -> tuple[float, float]:
+    rows = (
+        _table(TABLE_SHADOW_ACCOUNT).select("cash,initial_capital").eq("account_id", account_id).limit(1).execute().data
+        or []
+    )
+    if not rows:
+        return round(INITIAL_CAPITAL, 2), round(INITIAL_CAPITAL, 2)
+    return (
+        round(_money_or_default(rows[0].get("cash"), INITIAL_CAPITAL), 2),
+        round(_money_or_default(rows[0].get("initial_capital"), INITIAL_CAPITAL), 2),
+    )
+
+
+def _compare_and_set_account(
+    account_id: str,
+    as_of: date,
+    book: ShadowBook,
+    nav: dict[str, float],
+    *,
+    expect_cash: float,
+    expect_cap: float,
+) -> bool:
+    """Absolute account write only when cash+capital still match the snapshot."""
+    response = (
+        _table(TABLE_SHADOW_ACCOUNT)
+        .update(_account_row(as_of, book, nav))
+        .eq("account_id", account_id)
+        .eq("cash", expect_cash)
+        .eq("initial_capital", expect_cap)
+        .execute()
+    )
+    return bool(getattr(response, "data", None))
+
+
+def _persist_account_with_topup_cas(
+    account_id: str,
+    as_of: date,
+    book: ShadowBook,
+    nav: dict[str, float],
+) -> dict[str, float]:
+    """Write trade cash while absorbing any initial_capital top-up that landed mid-session."""
+    base_cash = round(book.cash, 2)
+    base_cap = round(book.initial_capital, 2)
+    for _ in range(_ACCOUNT_CAS_ATTEMPTS):
+        live_cash, live_cap = _read_account_money(account_id)
+        delta_cap = max(0.0, round(live_cap - base_cap, 2))
+        book.cash = round(base_cash + delta_cap, 2)
+        book.initial_capital = round(base_cap + delta_cap, 2)
+        nav = book_nav_summary(book)
+        if _compare_and_set_account(
+            account_id,
+            as_of,
+            book,
+            nav,
+            expect_cash=live_cash,
+            expect_cap=live_cap,
+        ):
+            return nav
+    raise RuntimeError("影子账本落库与充值并发冲突，请重试当日影子阶段")
 
 
 def topup_shadow_cash(
@@ -194,22 +268,40 @@ def topup_shadow_cash(
         book = load_shadow_book(account_id)
         return {"applied": False, "reason": "already_applied", "event_key": dep_key, **book_nav_summary(book)}
 
+    # Claim before mutate so a crash mid-credit can be repaired (#683). Credit itself is
+    # CAS on live cash: absolute upsert of a stale load would mint free shares vs a concurrent
+    # persist_shadow_session fill (db_maintenance topup vs funnel shadow stage).
     book = load_shadow_book(account_id)
-    prev_cash, prev_cap = round(book.cash, 2), round(book.initial_capital, 2)
-    book.cash = round(book.cash + delta, 2)
-    book.initial_capital = round(book.initial_capital + delta, 2)
-    nav = book_nav_summary(book)
-    _record_deposit_event(account_id, dep_key, clean_id, as_of, delta, prev_cash, prev_cap, book)
-    _upsert_account(account_id, as_of, book, nav)
-    _upsert_topup_nav(account_id, as_of, nav)
-    return {
-        "applied": True,
-        "event_key": dep_key,
-        "amount": delta,
-        "prev_cash": prev_cash,
-        "prev_initial_capital": prev_cap,
-        **nav,
-    }
+    snap_cash, snap_cap = round(book.cash, 2), round(book.initial_capital, 2)
+    book.cash = round(snap_cash + delta, 2)
+    book.initial_capital = round(snap_cap + delta, 2)
+    _record_deposit_event(account_id, dep_key, clean_id, as_of, delta, snap_cash, snap_cap, book)
+    credited = _cas_credit_topup(account_id, as_of, delta)
+    return {"applied": True, "event_key": dep_key, "amount": delta, **credited}
+
+
+def _cas_credit_topup(account_id: str, as_of: date, delta: float) -> dict[str, Any]:
+    for _ in range(_ACCOUNT_CAS_ATTEMPTS):
+        book = load_shadow_book(account_id)
+        prev_cash, prev_cap = round(book.cash, 2), round(book.initial_capital, 2)
+        book.cash = round(prev_cash + delta, 2)
+        book.initial_capital = round(prev_cap + delta, 2)
+        nav = book_nav_summary(book)
+        if _compare_and_set_account(
+            account_id,
+            as_of,
+            book,
+            nav,
+            expect_cash=prev_cash,
+            expect_cap=prev_cap,
+        ):
+            _upsert_topup_nav(account_id, as_of, nav)
+            return {
+                "prev_cash": prev_cash,
+                "prev_initial_capital": prev_cap,
+                **nav,
+            }
+    raise RuntimeError("影子账户充值与盘后落库并发冲突，请用同一 deposit_id 重试")
 
 
 def book_nav_summary(book: ShadowBook) -> dict[str, float]:
