@@ -18,6 +18,8 @@ class _FakeTable:
         self.log = log
         self.existing = list(existing or [])
         self._pending_delete_code: str | None = None
+        self._pending_update: dict[str, Any] | None = None
+        self._filters: list[tuple[str, Any]] = []
 
     def upsert(self, rows, on_conflict: str = ""):
         self.log.append((self.name, "upsert", rows))
@@ -27,12 +29,21 @@ class _FakeTable:
         self.log.append((self.name, "select", list(self.existing)))
         return self
 
+    def limit(self, _n: int):
+        return self
+
+    def update(self, payload: dict[str, Any]):
+        self._pending_update = payload
+        self.log.append((self.name, "update", payload))
+        return self
+
     def delete(self):
         self.log.append((self.name, "delete", None))
         self._pending_delete_code = None
         return self
 
     def eq(self, column: str, value, **_k):
+        self._filters.append((column, value))
         if column == "code":
             self._pending_delete_code = str(value)
         return self
@@ -42,6 +53,13 @@ class _FakeTable:
         return self
 
     def execute(self):
+        if self._pending_update is not None:
+            matched = [row for row in self.existing if all(row.get(k) == v for k, v in self._filters)]
+            for row in matched:
+                row.update(self._pending_update)
+            self._pending_update = None
+            self._filters = []
+            return type("R", (), {"data": list(matched)})()
         if self._pending_delete_code is not None:
             self.existing = [row for row in self.existing if str(row.get("code")) != self._pending_delete_code]
             self._pending_delete_code = None
@@ -51,9 +69,22 @@ class _FakeTable:
 @pytest.fixture
 def persist_log(monkeypatch):
     log: list[tuple[str, str, Any]] = []
+    account = {
+        "account_id": "USER_SHADOW:test",
+        "cash": 100_000.0,
+        "initial_capital": 100_000.0,
+        "equity": 100_000.0,
+        "market_value": 0.0,
+    }
+
+    def _table(name: str):
+        # Share the same account dict so CAS update is visible to the next select.
+        existing = [account] if name == TABLE_SHADOW_ACCOUNT else []
+        return _FakeTable(name, log, existing=existing)
+
     monkeypatch.setattr(ss, "_configured", lambda: True)
     monkeypatch.setattr(ss, "seed_shadow_account", lambda _aid: None)
-    monkeypatch.setattr(ss, "_table", lambda name: _FakeTable(name, log))
+    monkeypatch.setattr(ss, "_table", _table)
     return log
 
 
@@ -147,9 +178,9 @@ def test_persist_upserts_plans_before_account_and_positions(persist_log):
 
     names_ops = [(n, o) for n, o, _ in persist_log]
     plan_upsert = names_ops.index((TABLE_SHADOW_TRADE_PLANS, "upsert"))
-    account_upsert = names_ops.index((TABLE_SHADOW_ACCOUNT, "upsert"))
+    account_update = names_ops.index((TABLE_SHADOW_ACCOUNT, "update"))
     position_upsert = names_ops.index((TABLE_SHADOW_POSITIONS, "upsert"))
-    assert plan_upsert < account_upsert < position_upsert
+    assert plan_upsert < account_update < position_upsert
     assert (TABLE_SHADOW_POSITIONS, "insert") not in names_ops
 
 

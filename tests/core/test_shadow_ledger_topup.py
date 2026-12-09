@@ -22,6 +22,7 @@ class _FakeTable:
         self._filters: list[tuple[str, Any]] = []
         self._pending_insert: dict[str, Any] | list[dict[str, Any]] | None = None
         self._pending_upsert: dict[str, Any] | list[dict[str, Any]] | None = None
+        self._pending_update: dict[str, Any] | None = None
         self._conflict: str = ""
 
     def select(self, _cols: str = "*"):
@@ -38,6 +39,14 @@ class _FakeTable:
         self._pending_insert = payload
         return self
 
+    def update(self, payload: dict[str, Any]):
+        self._pending_update = payload
+        return self
+
+    def delete(self):
+        self._pending_delete = True
+        return self
+
     def upsert(self, payload: dict[str, Any] | list[dict[str, Any]], on_conflict: str = ""):
         self._pending_upsert = payload
         self._conflict = on_conflict
@@ -49,6 +58,18 @@ class _FakeTable:
             items = self._pending_insert if isinstance(self._pending_insert, list) else [self._pending_insert]
             rows.extend(items)
             return _FakeResponse(items)
+        if getattr(self, "_pending_delete", False):
+            kept = [row for row in rows if not all(row.get(k) == v for k, v in self._filters)]
+            removed = [row for row in rows if all(row.get(k) == v for k, v in self._filters)]
+            rows[:] = kept
+            return _FakeResponse(removed)
+        if self._pending_update is not None:
+            matched: list[dict[str, Any]] = []
+            for idx, existing in enumerate(rows):
+                if all(existing.get(k) == v for k, v in self._filters):
+                    rows[idx] = {**existing, **self._pending_update}
+                    matched.append(rows[idx])
+            return _FakeResponse(matched)
         if self._pending_upsert is not None:
             items = self._pending_upsert if isinstance(self._pending_upsert, list) else [self._pending_upsert]
             keys = [k.strip() for k in self._conflict.split(",") if k.strip()]
@@ -122,3 +143,115 @@ def test_shadow_position_sizing_scales_automatically_with_topped_up_cash():
     session = run_shadow_session(topped_book, small_plans, [], bars, date(2026, 12, 7))
     assert session.fills[0].status == "filled"
     assert session.fills[0].qty == 2400
+
+
+def _seed_shadow_store(*, cash: float, initial_capital: float) -> dict[str, list[dict[str, Any]]]:
+    return {
+        "shadow_account": [
+            {
+                "account_id": SHADOW_ACCOUNT_ID,
+                "cash": cash,
+                "equity": cash,
+                "market_value": 0.0,
+                "initial_capital": initial_capital,
+                "as_of": "2026-12-03",
+            }
+        ],
+        "shadow_positions": [],
+        "shadow_events": [],
+        "shadow_nav_daily": [],
+        "shadow_trade_plans": [],
+    }
+
+
+def test_topup_cas_credits_post_trade_cash_not_stale_load(monkeypatch):
+    """Order B: session already spent cash; stale topup load must not restore pre-trade cash."""
+    store = _seed_shadow_store(cash=100_000.0, initial_capital=100_000.0)
+    monkeypatch.setattr(supabase_shadow, "_configured", lambda: True)
+    monkeypatch.setattr(supabase_shadow, "_table", lambda name: _FakeTable(store, name))
+
+    # Concurrent funnel session persisted a buy before topup CAS wrote.
+    store["shadow_account"][0].update(
+        {"cash": 50_000.0, "equity": 100_000.0, "market_value": 50_000.0, "as_of": "2026-12-04"}
+    )
+    store["shadow_positions"].append(
+        {
+            "account_id": SHADOW_ACCOUNT_ID,
+            "code": "600519",
+            "name": "茅台",
+            "shares": 100,
+            "sellable_shares": 0,
+            "avg_cost": 500.0,
+            "buy_dt": "2026-12-04",
+            "last_mark": 500.0,
+            "stop_loss": 460.0,
+        }
+    )
+
+    result = supabase_shadow.topup_shadow_cash(400_000.0, deposit_id="race-b", as_of=date(2026, 12, 4))
+    assert result["applied"] is True
+    assert result["prev_cash"] == pytest.approx(50_000.0)
+    assert result["cash"] == pytest.approx(450_000.0)
+    assert result["initial_capital"] == pytest.approx(500_000.0)
+    assert store["shadow_account"][0]["cash"] == pytest.approx(450_000.0)
+    assert len(store["shadow_positions"]) == 1
+
+
+def test_persist_session_absorbs_intervening_topup(monkeypatch):
+    """Order A: topup landed after load/trade; session persist must keep the credit."""
+    from core.shadow_ledger import ShadowPlan, ShadowPosition
+
+    store = _seed_shadow_store(cash=100_000.0, initial_capital=100_000.0)
+    monkeypatch.setattr(supabase_shadow, "_configured", lambda: True)
+    monkeypatch.setattr(supabase_shadow, "_table", lambda name: _FakeTable(store, name))
+
+    # Topup completed while the funnel session held a pre-topup book in memory.
+    store["shadow_account"][0].update(
+        {
+            "cash": 500_000.0,
+            "equity": 500_000.0,
+            "initial_capital": 500_000.0,
+            "as_of": "2026-12-04",
+        }
+    )
+    traded = ShadowBook(
+        cash=50_000.0,
+        initial_capital=100_000.0,
+        positions={
+            "600519": ShadowPosition(
+                code="600519",
+                name="茅台",
+                shares=100,
+                sellable_shares=0,
+                avg_cost=500.0,
+                buy_dt=date(2026, 12, 4),
+                last_mark=500.0,
+                stop_loss=460.0,
+            )
+        },
+    )
+    nav = {"cash": 50_000.0, "market_value": 50_000.0, "equity": 100_000.0, "pnl_total": 0.0, "pnl_day": 0.0}
+    fill = ShadowPlan(
+        plan_key=f"{SHADOW_ACCOUNT_ID}:2026-12-03:buy:600519",
+        code="600519",
+        name="茅台",
+        action="buy",
+        signal_date=date(2026, 12, 3),
+        status="filled",
+        entry_date=date(2026, 12, 4),
+        entry_price=500.0,
+        qty=100,
+    )
+    supabase_shadow.persist_shadow_session(
+        account_id=SHADOW_ACCOUNT_ID,
+        as_of=date(2026, 12, 4),
+        book=traded,
+        fills=[fill],
+        new_plans=[],
+        nav=nav,
+    )
+    acc = store["shadow_account"][0]
+    assert acc["initial_capital"] == pytest.approx(500_000.0)
+    assert acc["cash"] == pytest.approx(450_000.0)
+    assert traded.cash == pytest.approx(450_000.0)
+    assert len(store["shadow_positions"]) == 1
