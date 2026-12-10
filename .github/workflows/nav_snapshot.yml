@@ -54,10 +54,21 @@ jobs:
           pip install -e .
 
       - name: Record NAV snapshot
+        env:
+          # Shell-gate apply: GH expressions treat '' as falsy, so
+          # `apply == 'false' && '' || '--apply'` always expands to --apply.
+          INPUT_DATE: ${{ github.event.inputs.date || '' }}
+          INPUT_APPLY: ${{ github.event.inputs.apply || '' }}
         run: |
-          python scripts/nav_snapshot_job.py \
-            ${{ github.event.inputs.date && format('--date {0}', github.event.inputs.date) || '' }} \
-            ${{ github.event.inputs.apply == 'false' && '' || '--apply' }}
+          set -euo pipefail
+          args=()
+          if [ -n "${INPUT_DATE}" ]; then
+            args+=(--date "${INPUT_DATE}")
+          fi
+          if [ "${INPUT_APPLY}" = "true" ]; then
+            args+=(--apply)
+          fi
+          python scripts/nav_snapshot_job.py "${args[@]}"
 
       - name: Report NAV gaps (last 30 days)
         if: always()
