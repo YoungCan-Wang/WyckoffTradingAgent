@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib
+from pathlib import Path
 
 import pytest
 
@@ -31,3 +32,13 @@ def test_default_portfolio_id_maps_supabase_user(monkeypatch, env: dict[str, str
     for key, value in env.items():
         monkeypatch.setenv(key, value)
     assert nav_job._default_portfolio_id() == expected
+
+
+def test_nav_snapshot_workflow_shell_gates_apply_flag() -> None:
+    """GH expressions treat '' as falsy, so `false && '' || --apply` always applies."""
+    workflow_text = Path(".github/workflows/nav_snapshot.yml").read_text(encoding="utf-8")
+    assert "INPUT_APPLY: ${{ github.event.inputs.apply || '' }}" in workflow_text
+    assert 'if [ "${INPUT_APPLY}" = "true" ]; then' in workflow_text
+    assert "scripts/nav_snapshot_job.py" in workflow_text
+    # Do not interpolate --apply via a falsy '' expression; that always expands to --apply.
+    assert "${{ github.event.inputs.apply == 'false' && '' || '--apply' }}" not in workflow_text
