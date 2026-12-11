@@ -232,11 +232,14 @@ class _FakeMarketSignalTable:
         self,
         initial_row: dict,
         concurrent_write_after_reads: int | None = None,
+        *,
+        reject_premarket_regimes: frozenset[str] | None = None,
     ):
         self.row = dict(initial_row)
         self.reads = 0
         self.writes: list[dict] = []
         self._concurrent_write_after_reads = concurrent_write_after_reads
+        self._reject_premarket_regimes = reject_premarket_regimes or frozenset()
 
     def table(self, _name):
         return _FakeQuery(self, "select")
@@ -248,6 +251,15 @@ class _FakeMarketSignalTable:
         return dict(self.row) if self.row.get("trade_date") == trade_date else None
 
     def on_upsert(self, payload: dict) -> None:
+        regime = str(payload.get("premarket_regime") or "").strip().upper()
+        if regime in self._reject_premarket_regimes:
+            raise RuntimeError(
+                {
+                    "message": 'new row for relation "market_signal_daily" violates check '
+                    'constraint "market_signal_daily_premarket_regime_check"',
+                    "code": "23514",
+                }
+            )
         self.writes.append(dict(payload))
         self.row = dict(payload)
 
@@ -305,6 +317,37 @@ def test_upsert_market_signal_daily_scrubs_non_finite_numeric_fields(monkeypatch
     assert written["main_index_close"] is None
     assert written["vix_close"] is None
     assert written["a50_close"] == 13200.5
+
+
+def test_upsert_market_signal_daily_salvages_a50_when_data_gap_fails_check(monkeypatch):
+    """DATA_GAP rejected by CHECK must not drop already-fetched A50; ok stays False."""
+    fake_client = _FakeMarketSignalTable(
+        {"trade_date": "2026-12-11", "updated_at": "t0"},
+        reject_premarket_regimes=frozenset({"DATA_GAP"}),
+    )
+    monkeypatch.setattr(market_signal_module, "is_supabase_admin_configured", lambda: True)
+    monkeypatch.setattr(market_signal_module, "require_server_write_context", lambda *_a, **_k: None)
+    monkeypatch.setattr(market_signal_module, "_get_supabase_admin_client", lambda: fake_client)
+
+    ok = upsert_market_signal_daily(
+        "2026-12-11",
+        {
+            "premarket_regime": "DATA_GAP",
+            "premarket_reasons": ["VIX 数据缺失，盘前风险无法完整确认"],
+            "a50_close": 12565.0,
+            "a50_pct_chg": -0.81,
+            "a50_source": "akshare:futures_global_spot_em(CN00Y)",
+            "banner_title": "盘前环境待确认，先观察开盘承接",
+        },
+    )
+
+    assert ok is False
+    assert len(fake_client.writes) == 1
+    written = fake_client.writes[0]
+    assert "premarket_regime" not in written or written.get("premarket_regime") in (None, "")
+    assert written["a50_close"] == 12565.0
+    assert written["a50_pct_chg"] == -0.81
+    assert written["banner_title"] == "盘前环境待确认，先观察开盘承接"
 
 
 class _RlsBlindClient:
