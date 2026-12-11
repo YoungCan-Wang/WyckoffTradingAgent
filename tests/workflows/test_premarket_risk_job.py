@@ -137,3 +137,23 @@ def test_send_premarket_notification_treats_missing_webhook_as_skip(tmp_path) ->
 
     assert code == 0
     assert "FEISHU_WEBHOOK_URL 未配置" in (tmp_path / "premarket.log").read_text(encoding="utf-8")
+
+
+def test_run_premarket_fails_when_persist_returns_false(monkeypatch, tmp_path) -> None:
+    """Feishu success must not mask a failed market_signal_daily write (DATA_GAP CHECK)."""
+    monkeypatch.setattr(job, "collect_premarket_snapshot", lambda _logs_path: _snapshot())
+    monkeypatch.setattr(job, "persist_premarket_signal", lambda *_args: False)
+    monkeypatch.setattr(job, "send_premarket_notification", lambda *_args: 0)
+
+    code = job.run_premarket_risk_job(
+        job.PremarketRiskJobConfig(logs_path=str(tmp_path / "premarket.log"), webhook="https://feishu")
+    )
+
+    assert code == 1
+
+
+def test_backstop_treats_data_gap_as_already_written(monkeypatch, tmp_path) -> None:
+    skip, logs = _backstop(monkeypatch, tmp_path, row={"premarket_regime": "DATA_GAP"})
+
+    assert skip is True
+    assert "已存在(DATA_GAP)" in logs.read_text(encoding="utf-8")

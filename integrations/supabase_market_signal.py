@@ -611,6 +611,18 @@ def _row_unchanged_since_read(client: Client, trade_date_text: str, expected_upd
     return latest.get("updated_at") == expected_updated_at
 
 
+def _is_premarket_regime_check_error(exc: BaseException) -> bool:
+    text = str(exc)
+    return "market_signal_daily_premarket_regime_check" in text or (
+        "23514" in text and "premarket_regime" in text.lower()
+    )
+
+
+def _salvage_patch_without_premarket_regime(patch: dict[str, Any]) -> dict[str, Any]:
+    """Keep successfully fetched A50/VIX/banner fields when DATA_GAP cannot pass the DB CHECK."""
+    return {key: value for key, value in patch.items() if key != "premarket_regime"}
+
+
 def upsert_market_signal_daily(trade_date: date | str, patch: dict[str, Any]) -> bool:
     if not is_supabase_admin_configured():
         return False
@@ -636,8 +648,44 @@ def upsert_market_signal_daily(trade_date: date | str, patch: dict[str, Any]) ->
         _write_merged_row(client, _build_merged_row(existing, trade_date_text, patch))
         return True
     except Exception as e:
+        if _try_salvage_data_gap_without_regime(trade_date_text, patch, e):
+            return False
         logger.warning("[supabase_market_signal] upsert_market_signal_daily failed: %s", e)
         return False
+
+
+def _try_salvage_data_gap_without_regime(trade_date_text: str, patch: dict[str, Any], exc: BaseException) -> bool:
+    """On DATA_GAP CHECK reject, persist sibling fields and keep ok=False for the job.
+
+    Production CHECK historically omitted DATA_GAP while judge_regime emits it on VIX/A50
+    fetch gaps. Returning False without salvage dropped already-fetched A50 rows and left
+    the GH job green. Salvage keeps quotes/banner; callers must still fail the run until
+    ``scripts/print_market_signal_premarket_check_ddl.py`` is applied.
+    """
+    if str((patch or {}).get("premarket_regime") or "").strip().upper() != "DATA_GAP":
+        return False
+    if not _is_premarket_regime_check_error(exc):
+        return False
+    salvage = _salvage_patch_without_premarket_regime(patch)
+    if not salvage:
+        return False
+    try:
+        client = _get_supabase_admin_client()
+        existing = _load_market_signal_by_trade_date(client, trade_date_text) or {}
+        _write_merged_row(client, _build_merged_row(existing, trade_date_text, salvage))
+    except Exception as salvage_exc:
+        logger.warning(
+            "[supabase_market_signal] DATA_GAP salvage write failed for %s: %s",
+            trade_date_text,
+            salvage_exc,
+        )
+        return False
+    logger.error(
+        "[supabase_market_signal] DATA_GAP rejected by CHECK on %s; salvaged A50/VIX/banner "
+        "without premarket_regime. Apply scripts/print_market_signal_premarket_check_ddl.py",
+        trade_date_text,
+    )
+    return True
 
 
 def load_market_signal_daily(trade_date: date | str, client: Client | None = None) -> dict[str, Any] | None:
