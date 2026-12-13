@@ -99,9 +99,16 @@ begin
       else v_initial
     end;
     v_flow := v_cap - v_prev_cap;
-    if abs(v_flow) > 0.01 and v_prev_nav > 0 then
-      v_shares := v_shares + (v_flow / v_prev_nav);
-      v_prev_cap := v_cap;
+    if abs(v_flow) > 0.01 then
+      -- Same-day top-ups overwrite one row that already embeds mark-to-market.
+      -- Issue shares at this row's pre-flow NAV, not the prior close.
+      if v_shares > 0 and (v_rec.eq - v_flow) > 0 then
+        v_shares := v_shares + (v_flow * v_shares / (v_rec.eq - v_flow));
+        v_prev_cap := v_cap;
+      elsif v_prev_nav > 0 then
+        v_shares := v_shares + (v_flow / v_prev_nav);
+        v_prev_cap := v_cap;
+      end if;
     elsif v_shares <= 0 and v_cap > 0 then
       v_shares := v_cap;
       v_prev_cap := v_cap;
