@@ -261,9 +261,19 @@ export function buildUnitNavSeries(
     const implied = row.equity - row.pnlTotal
     const capital = implied > 0 ? implied : (prevCapital > 0 ? prevCapital : fallbackInitialCapital)
     const flow = capital - prevCapital
-    if (Math.abs(flow) > 0.01 && prevNav > 0) {
-      shares += flow / prevNav
-      prevCapital = capital
+    if (Math.abs(flow) > 0.01) {
+      // Same-day top-ups overwrite one NAV row that already embeds mark-to-market.
+      // Price the flow at this row's pre-flow NAV, not yesterday's close, or deposits
+      // dilute unit NAV (e.g. 1.10 → 1.05 after a same-date cash credit).
+      let issueNav = prevNav
+      if (shares > 0) {
+        const equityBeforeFlow = row.equity - flow
+        if (equityBeforeFlow > 0) issueNav = equityBeforeFlow / shares
+      }
+      if (issueNav > 0) {
+        shares += flow / issueNav
+        prevCapital = capital
+      }
     } else if (shares <= 0 && capital > 0) {
       shares = capital
       prevCapital = capital
