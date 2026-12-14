@@ -607,9 +607,11 @@ efinance
 排查顺序：看到 `⛑️ 禁买源自数据缺失` 就手动补跑 `premarket_risk`（或检查 `market_signal_daily`
 当日行的 `benchmark_regime`），再重跑 Step4。
 
-盘前那一半另有 `schedule` 兜底（UTC 02:20 工作日，带 `--backstop` 幂等短路）：外部
-`workflow_dispatch` 触发器实测连续 4 个周一周二未触发，而周一周二恰是 Step4 出单最多的两天。
-兜底只在当日盘前态缺失且当天是交易日时才干活，触发正常的日子秒退，不会多推一条飞书。
+盘前主路径由 Cloudflare Worker 在北京工作日 08:20（UTC 00:20）派发 `workflow_dispatch`
+（`backstop=true`）：非交易日或当日 `premarket_regime` 已落库则短路；取数失败会写
+`DATA_GAP`（与「看不清」的 `UNKNOWN` 区分）。库表 CHECK 须允许 `DATA_GAP`（见
+`scripts/print_market_signal_premarket_check_ddl.py`），否则整行 upsert 被拒、已取到的
+A50 也会丢，且任务必须非 0 退出而不能只靠飞书成功绿灯。
 
 ---
 

@@ -65,8 +65,13 @@ def run_premarket_risk_job(config: PremarketRiskJobConfig) -> int:
     if config.dry_run:
         log_line("--dry-run: 不发送飞书", config.logs_path)
         return 0
-    persist_premarket_signal(snapshot, config.logs_path)
-    return send_premarket_notification(config.webhook, content, config.logs_path)
+    db_ok = persist_premarket_signal(snapshot, config.logs_path)
+    notify_code = send_premarket_notification(config.webhook, content, config.logs_path)
+    # Feishu can still succeed while the row never lands (e.g. DATA_GAP CHECK). Fail the
+    # job so green Actions cannot hide a silent market_signal_daily drop.
+    if not db_ok:
+        return 1
+    return notify_code
 
 
 def log_line(msg: str, logs_path: str | None = None) -> None:
@@ -158,13 +163,14 @@ def backstop_should_skip(logs_path: str) -> bool:
     return True
 
 
-def persist_premarket_signal(snapshot: PremarketSnapshot, logs_path: str) -> None:
+def persist_premarket_signal(snapshot: PremarketSnapshot, logs_path: str) -> bool:
     trade_date = premarket_session_trade_date_str()
     if not is_a_share_trading_day(datetime.now(TZ).date()):
         log_line(f"非A股交易日({trade_date})，跳过写库", logs_path)
-        return
+        return True
     db_ok = upsert_market_signal_daily(trade_date, build_market_signal_patch(snapshot))
     log_line(f"市场信号写库(premarket): ok={db_ok}, trade_date={trade_date}, regime={snapshot.regime}", logs_path)
+    return bool(db_ok)
 
 
 def send_premarket_notification(webhook: str, content: str, logs_path: str) -> int:

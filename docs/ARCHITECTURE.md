@@ -915,7 +915,7 @@ MCP server 走 ToolSurface，没有确认弹窗也没有待批队列。`tools/wr
 | **Web 部署健康检查** (`web_deployment_health.yml`) | Worker deploy 完成后 / 手动 | 从 GitHub runner 轮询 Worker `/api/health`、远程路由与 Pages `/chat`；不调用已登录接口或创建沙箱 |
 | **Desktop** (`desktop.yml`) | desktop 相关 push/PR / 手动触发 / `desktop-v*` tag | push/PR 只跑三平台 Electron 测试；手动触发才构建 1 天候选包；tag 与 package version 一致时以 Windows 未签名 / macOS 临时签名的零付费方式校验并发布 GitHub Release |
 | **大型 Artifact 清理** (`artifact_cleanup.yml`) | 每天 03:30 / 手动 | 删除超过 24 小时且至少 50 MB 的 Actions artifacts；桌面工作流自身保留期固定为 1 天 |
-| **盘前风控** (`premarket_risk.yml`) | 周一-周五 08:20 | Cloudflare Worker (`wyckoff-api` `scheduled()`) 准点调用 `workflow_dispatch`（带 `backstop=true`，非交易日或已落库直接短路）；A50 + VIX 预警，Actions 页面可手动补跑 |
+| **盘前风控** (`premarket_risk.yml`) | 周一-周五 08:20 | Cloudflare Worker (`wyckoff-api` `scheduled()`) 准点调用 `workflow_dispatch`（带 `backstop=true`，非交易日或已落库直接短路）；A50 + VIX 预警；取数失败写 `DATA_GAP`（CHECK 须含该值，见 `scripts/print_market_signal_premarket_check_ddl.py`），写库失败任务非 0 退出；Actions 页面可手动补跑 |
 | **账户净值快照** (`nav_snapshot.yml`) | 手动触发（原周一-周五 16:05） | 随私人实盘 `USER_LIVE` Step4 OMS 默认停用而暂停自动定时，保留按需手动运行 `nav_snapshot_job.py` 写 `daily_nav` |
 | **港股漏斗筛选** (`wyckoff_funnel_hk.yml`) | 周一-周五 16:35 | Cloudflare Worker 准点派发 `workflow_dispatch`，运行 `market_funnel_job.py --market hk` |
 | **A 股漏斗筛选 + AI 研报** (`wyckoff_funnel.yml`) | 周日-周四 17:17 | Cloudflare Worker 准点派发 `workflow_dispatch`（带 `backstop=true` 幂等防重跑），执行 `daily_job.py` Step2→3（Step4 私人持仓诊断与再平衡默认通过 `DAILY_JOB_SKIP_STEP4=1` 关闭，代码保留，可通过 `vars.DAILY_JOB_SKIP_STEP4=0` 恢复）；周日正常为周一实盘准备候选，若次日非 A 股交易日才跳过，日频写入 `theme_radar_snapshot` |
