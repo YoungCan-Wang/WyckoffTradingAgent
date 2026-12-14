@@ -1206,24 +1206,6 @@
     "active": true
   },
   {
-    "symbol": "AFJK.US",
-    "code": "AFJK",
-    "name": "Aimei Health Technology Co., Ltd",
-    "market": "us",
-    "asset_type": "stock",
-    "currency": "USD",
-    "active": true
-  },
-  {
-    "symbol": "AFJKU.US",
-    "code": "AFJKU",
-    "name": "Aimei Health Technology Co., Ltd",
-    "market": "us",
-    "asset_type": "stock",
-    "currency": "USD",
-    "active": true
-  },
-  {
     "symbol": "AFL.US",
     "code": "AFL",
     "name": "美国家庭人寿保险",
@@ -1343,7 +1325,7 @@
   {
     "symbol": "AGL.US",
     "code": "AGL",
-    "name": "agilon health inc",
+    "name": "JNB Anglo American Equity Fut c1",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -2064,15 +2046,6 @@
     "symbol": "ALHC.US",
     "code": "ALHC",
     "name": "Alignment Healthcare, Inc.",
-    "market": "us",
-    "asset_type": "stock",
-    "currency": "USD",
-    "active": true
-  },
-  {
-    "symbol": "ALIS.US",
-    "code": "ALIS",
-    "name": "Calisa Acquisition Corp",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -3027,6 +3000,15 @@
     "symbol": "AOD.US",
     "code": "AOD",
     "name": "abrdn Total Dynamic Dividend Fund Common Shares of Beneficial Interest",
+    "market": "us",
+    "asset_type": "stock",
+    "currency": "USD",
+    "active": true
+  },
+  {
+    "symbol": "AOMC.US",
+    "code": "AOMC",
+    "name": "American Ocean Minerals Corporation",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -3996,24 +3978,6 @@
     "active": true
   },
   {
-    "symbol": "ASPC.US",
-    "code": "ASPC",
-    "name": "A SPAC III Acquisition Corporation Class A",
-    "market": "us",
-    "asset_type": "stock",
-    "currency": "USD",
-    "active": true
-  },
-  {
-    "symbol": "ASPCU.US",
-    "code": "ASPCU",
-    "name": "A SPAC III Acquisition Corp.",
-    "market": "us",
-    "asset_type": "stock",
-    "currency": "USD",
-    "active": true
-  },
-  {
     "symbol": "ASPE.US",
     "code": "ASPE",
     "name": "Aspen Neuroscience, Inc.",
@@ -4746,6 +4710,15 @@
     "symbol": "AVR.US",
     "code": "AVR",
     "name": "Anteris Technologies Global Corp.",
+    "market": "us",
+    "asset_type": "stock",
+    "currency": "USD",
+    "active": true
+  },
+  {
+    "symbol": "AVRX.US",
+    "code": "AVRX",
+    "name": "Avere Therapeutics, Inc.",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -6066,15 +6039,6 @@
     "active": true
   },
   {
-    "symbol": "BFLR.US",
-    "code": "BFLR",
-    "name": "BlueFlare, Inc.",
-    "market": "us",
-    "asset_type": "stock",
-    "currency": "USD",
-    "active": true
-  },
-  {
     "symbol": "BFLY.US",
     "code": "BFLY",
     "name": "Butterfly Network, Inc. Class A",
@@ -6285,6 +6249,15 @@
     "symbol": "BH.US",
     "code": "BH",
     "name": "Biglari Holdings, Inc. Class B",
+    "market": "us",
+    "asset_type": "stock",
+    "currency": "USD",
+    "active": true
+  },
+  {
+    "symbol": "BHAI.US",
+    "code": "BHAI",
+    "name": "BHAV Acquisition Corp. II Class A",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -6815,7 +6788,7 @@
   {
     "symbol": "BLNK.US",
     "code": "BLNK",
-    "name": "Blink Charging Co",
+    "name": "Blink Energy Co.",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -8094,15 +8067,6 @@
     "symbol": "BURL.US",
     "code": "BURL",
     "name": "伯灵顿百货",
-    "market": "us",
-    "asset_type": "stock",
-    "currency": "USD",
-    "active": true
-  },
-  {
-    "symbol": "BURU.US",
-    "code": "BURU",
-    "name": "Nuburu, Inc.",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -15320,7 +15284,7 @@
   {
     "symbol": "EFTY.US",
     "code": "EFTY",
-    "name": "Etoiles Capital Group Co., Ltd.",
+    "name": "Thrive Capital group Company Limited",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -18432,6 +18396,15 @@
     "active": true
   },
   {
+    "symbol": "FMND.US",
+    "code": "FMND",
+    "name": "Formind Group Inc.",
+    "market": "us",
+    "asset_type": "stock",
+    "currency": "USD",
+    "active": true
+  },
+  {
     "symbol": "FMS.US",
     "code": "FMS",
     "name": "Fresenius Medical Care AG Sponsored ADR",
@@ -19173,15 +19146,6 @@
     "symbol": "FTHAU.US",
     "code": "FTHAU",
     "name": "Forefront Tech Holdings Acquisition Corp",
-    "market": "us",
-    "asset_type": "stock",
-    "currency": "USD",
-    "active": true
-  },
-  {
-    "symbol": "FTHM.US",
-    "code": "FTHM",
-    "name": "Fathom Holdings, Inc.",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -21690,6 +21654,15 @@
     "active": true
   },
   {
+    "symbol": "GVAI.US",
+    "code": "GVAI",
+    "name": "Goodvision AI Holding Limited",
+    "market": "us",
+    "asset_type": "stock",
+    "currency": "USD",
+    "active": true
+  },
+  {
     "symbol": "GVH.US",
     "code": "GVH",
     "name": "Globavend Holdings Ltd.",
@@ -23708,7 +23681,7 @@
   {
     "symbol": "IBM.US",
     "code": "IBM",
-    "name": "International Business Machines Corporation",
+    "name": "IBM",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -24885,15 +24858,6 @@
     "active": true
   },
   {
-    "symbol": "INV.US",
-    "code": "INV",
-    "name": "Innventure, Inc.",
-    "market": "us",
-    "asset_type": "stock",
-    "currency": "USD",
-    "active": true
-  },
-  {
     "symbol": "INVA.US",
     "code": "INVA",
     "name": "Innoviva, Inc.",
@@ -25677,27 +25641,9 @@
     "active": true
   },
   {
-    "symbol": "JATT.US",
-    "code": "JATT",
-    "name": "JATT II Acquisition Corp.",
-    "market": "us",
-    "asset_type": "stock",
-    "currency": "USD",
-    "active": true
-  },
-  {
     "symbol": "JAZZ.US",
     "code": "JAZZ",
     "name": "爵士制药",
-    "market": "us",
-    "asset_type": "stock",
-    "currency": "USD",
-    "active": true
-  },
-  {
-    "symbol": "JBDI.US",
-    "code": "JBDI",
-    "name": "JBDI Holdings Limited Class A",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -27245,7 +27191,7 @@
   {
     "symbol": "KTB.US",
     "code": "KTB",
-    "name": "Kontoor Brands, Inc.",
+    "name": "Krung Thai Bank PCL",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -27426,15 +27372,6 @@
     "symbol": "L.US",
     "code": "L",
     "name": "洛斯保险",
-    "market": "us",
-    "asset_type": "stock",
-    "currency": "USD",
-    "active": true
-  },
-  {
-    "symbol": "LAB.US",
-    "code": "LAB",
-    "name": "Standard BioTools Inc.",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -29756,7 +29693,7 @@
   {
     "symbol": "MC.US",
     "code": "MC",
-    "name": "LVMH ORD",
+    "name": "Moelis & Co. Class A",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -32265,6 +32202,15 @@
     "active": true
   },
   {
+    "symbol": "MYND.US",
+    "code": "MYND",
+    "name": "Mynd.ai, Inc. Sponsored ADR Class A",
+    "market": "us",
+    "asset_type": "stock",
+    "currency": "USD",
+    "active": true
+  },
+  {
     "symbol": "MYO.US",
     "code": "MYO",
     "name": "Myomo, Inc.",
@@ -32367,6 +32313,15 @@
     "symbol": "NAC.US",
     "code": "NAC",
     "name": "Nuveen California Quality Municipal Income Fund",
+    "market": "us",
+    "asset_type": "stock",
+    "currency": "USD",
+    "active": true
+  },
+  {
+    "symbol": "NACB.US",
+    "code": "NACB",
+    "name": "National Capital Bancorp Inc",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -33122,7 +33077,7 @@
   {
     "symbol": "NG.US",
     "code": "NG",
-    "name": "诺华黄金资源",
+    "name": "NovaGold Corporation",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -34202,7 +34157,7 @@
   {
     "symbol": "NTH.US",
     "code": "NTH",
-    "name": "Nth Cycle Holdings, Inc.",
+    "name": "Kensington Capital Acquisition Corp. VI",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -34851,15 +34806,6 @@
     "symbol": "NXT.US",
     "code": "NXT",
     "name": "Nextpower Inc.",
-    "market": "us",
-    "asset_type": "stock",
-    "currency": "USD",
-    "active": true
-  },
-  {
-    "symbol": "NXTC.US",
-    "code": "NXTC",
-    "name": "NextCure, Inc.",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -35577,15 +35523,6 @@
     "active": true
   },
   {
-    "symbol": "OMEX.US",
-    "code": "OMEX",
-    "name": "奥德赛海洋探索",
-    "market": "us",
-    "asset_type": "stock",
-    "currency": "USD",
-    "active": true
-  },
-  {
     "symbol": "OMF.US",
     "code": "OMF",
     "name": "OneMain控股",
@@ -35595,18 +35532,18 @@
     "active": true
   },
   {
-    "symbol": "OMH.US",
-    "code": "OMH",
-    "name": "Ohmyhome Limited Class A",
+    "symbol": "OMSE.US",
+    "code": "OMSE",
+    "name": "OMS Energy Technologies Inc.",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
     "active": true
   },
   {
-    "symbol": "OMSE.US",
-    "code": "OMSE",
-    "name": "OMS Energy Technologies Inc.",
+    "symbol": "OMSW.US",
+    "code": "OMSW",
+    "name": "Ohmyswift Limited Class A",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -35975,7 +35912,7 @@
   {
     "symbol": "OR.US",
     "code": "OR",
-    "name": "Ptt Oil And Retail",
+    "name": "L'Oreal SA",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -38918,7 +38855,7 @@
   {
     "symbol": "PRTA.US",
     "code": "PRTA",
-    "name": "Prothena Corp. Plc",
+    "name": "Prothena Corporation Public Limited Company",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -40437,15 +40374,6 @@
     "active": true
   },
   {
-    "symbol": "REFR.US",
-    "code": "REFR",
-    "name": "Research Frontiers Incorporated",
-    "market": "us",
-    "asset_type": "stock",
-    "currency": "USD",
-    "active": true
-  },
-  {
     "symbol": "REG.US",
     "code": "REG",
     "name": "Regency Centers Corporation",
@@ -40926,6 +40854,15 @@
     "symbol": "RITM.US",
     "code": "RITM",
     "name": "Rithm Capital Corp.",
+    "market": "us",
+    "asset_type": "stock",
+    "currency": "USD",
+    "active": true
+  },
+  {
+    "symbol": "RITR.US",
+    "code": "RITR",
+    "name": "域塔物流科技",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -41481,15 +41418,6 @@
     "active": true
   },
   {
-    "symbol": "RPID.US",
-    "code": "RPID",
-    "name": "Rapid Micro Biosystems, Inc. Class A",
-    "market": "us",
-    "asset_type": "stock",
-    "currency": "USD",
-    "active": true
-  },
-  {
     "symbol": "RPM.US",
     "code": "RPM",
     "name": "RPM国际",
@@ -41931,15 +41859,6 @@
     "active": true
   },
   {
-    "symbol": "RYET.US",
-    "code": "RYET",
-    "name": "软云科技",
-    "market": "us",
-    "asset_type": "stock",
-    "currency": "USD",
-    "active": true
-  },
-  {
     "symbol": "RYM.US",
     "code": "RYM",
     "name": "RYTHM, Inc.",
@@ -42257,7 +42176,7 @@
   {
     "symbol": "SAR.US",
     "code": "SAR",
-    "name": "Saratoga Investment Corp.",
+    "name": "Saracen Mineral Holdings Ltd",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -43986,6 +43905,15 @@
     "symbol": "SMCI.US",
     "code": "SMCI",
     "name": "超微电脑",
+    "market": "us",
+    "asset_type": "stock",
+    "currency": "USD",
+    "active": true
+  },
+  {
+    "symbol": "SMDS.US",
+    "code": "SMDS",
+    "name": "DS Smith PLC Sponsored ADR",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -46872,24 +46800,6 @@
     "active": true
   },
   {
-    "symbol": "TGHL.US",
-    "code": "TGHL",
-    "name": "GrowHub Limited Class A",
-    "market": "us",
-    "asset_type": "stock",
-    "currency": "USD",
-    "active": true
-  },
-  {
-    "symbol": "TGL.US",
-    "code": "TGL",
-    "name": "Treasure Global, Inc.",
-    "market": "us",
-    "asset_type": "stock",
-    "currency": "USD",
-    "active": true
-  },
-  {
     "symbol": "TGLS.US",
     "code": "TGLS",
     "name": "Tecnoglass Holdings Inc.",
@@ -47298,6 +47208,15 @@
     "symbol": "TLSI.US",
     "code": "TLSI",
     "name": "TriSalus Life Sciences, Inc.",
+    "market": "us",
+    "asset_type": "stock",
+    "currency": "USD",
+    "active": true
+  },
+  {
+    "symbol": "TLWR.US",
+    "code": "TLWR",
+    "name": "Talawar Tx Inc.",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -47907,6 +47826,15 @@
     "active": true
   },
   {
+    "symbol": "TRLN.US",
+    "code": "TRLN",
+    "name": "Treeline Biosciences, Inc.",
+    "market": "us",
+    "asset_type": "stock",
+    "currency": "USD",
+    "active": true
+  },
+  {
     "symbol": "TRLV.US",
     "code": "TRLV",
     "name": "Trulieve Cannabis Corp",
@@ -48180,6 +48108,15 @@
     "symbol": "TSEM.US",
     "code": "TSEM",
     "name": "Tower半导体",
+    "market": "us",
+    "asset_type": "stock",
+    "currency": "USD",
+    "active": true
+  },
+  {
+    "symbol": "TSGB.US",
+    "code": "TSGB",
+    "name": "Treasure Global, Inc.",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -53571,6 +53508,15 @@
     "symbol": "ZYME.US",
     "code": "ZYME",
     "name": "Zymeworks Inc.",
+    "market": "us",
+    "asset_type": "stock",
+    "currency": "USD",
+    "active": true
+  },
+  {
+    "symbol": "ZYMX.US",
+    "code": "ZYMX",
+    "name": "JBDI Holdings Limited Class A",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",

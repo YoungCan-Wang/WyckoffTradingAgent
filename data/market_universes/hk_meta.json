@@ -1262,7 +1262,7 @@
   {
     "symbol": "00167.HK",
     "code": "00167",
-    "name": "IDT INT'L-500",
+    "name": "IDT INT'L",
     "market": "hk",
     "asset_type": "stock",
     "currency": "HKD",
@@ -1775,7 +1775,7 @@
   {
     "symbol": "00241.HK",
     "code": "00241",
-    "name": "阿里健康",
+    "name": "阿里健康(五百)",
     "market": "hk",
     "asset_type": "stock",
     "currency": "HKD",
@@ -2000,7 +2000,7 @@
   {
     "symbol": "00271.HK",
     "code": "00271",
-    "name": "亚证地产",
+    "name": "亚证地产(新)",
     "market": "hk",
     "asset_type": "stock",
     "currency": "HKD",
@@ -3276,15 +3276,6 @@
     "active": true
   },
   {
-    "symbol": "00468.HK",
-    "code": "00468",
-    "name": "纷美包装",
-    "market": "hk",
-    "asset_type": "stock",
-    "currency": "HKD",
-    "active": true
-  },
-  {
     "symbol": "00470.HK",
     "code": "00470",
     "name": "先导智能",
@@ -4320,15 +4311,6 @@
     "active": true
   },
   {
-    "symbol": "00626.HK",
-    "code": "00626",
-    "name": "大众金融控股",
-    "market": "hk",
-    "asset_type": "stock",
-    "currency": "HKD",
-    "active": true
-  },
-  {
     "symbol": "00627.HK",
     "code": "00627",
     "name": "共生智筑",
@@ -4890,15 +4872,6 @@
     "symbol": "00707.HK",
     "code": "00707",
     "name": "亚洲电视控股",
-    "market": "hk",
-    "asset_type": "stock",
-    "currency": "HKD",
-    "active": true
-  },
-  {
-    "symbol": "00708.HK",
-    "code": "00708",
-    "name": "恒大汽车",
     "market": "hk",
     "asset_type": "stock",
     "currency": "HKD",
@@ -5492,7 +5465,7 @@
   {
     "symbol": "00810.HK",
     "code": "00810",
-    "name": "中国铸晨81",
+    "name": "中国铸晨81-新",
     "market": "hk",
     "asset_type": "stock",
     "currency": "HKD",
@@ -6122,7 +6095,7 @@
   {
     "symbol": "00899.HK",
     "code": "00899",
-    "name": "中加国信",
+    "name": "友友控股",
     "market": "hk",
     "asset_type": "stock",
     "currency": "HKD",
@@ -6573,6 +6546,15 @@
     "symbol": "00976.HK",
     "code": "00976",
     "name": "齐合环保",
+    "market": "hk",
+    "asset_type": "stock",
+    "currency": "HKD",
+    "active": true
+  },
+  {
+    "symbol": "00977.HK",
+    "code": "00977",
+    "name": "酷芯",
     "market": "hk",
     "asset_type": "stock",
     "currency": "HKD",
@@ -10919,7 +10901,7 @@
   {
     "symbol": "01661.HK",
     "code": "01661",
-    "name": "中国前沿科技集团",
+    "name": "中国前沿(二千)",
     "market": "hk",
     "asset_type": "stock",
     "currency": "HKD",
@@ -15815,7 +15797,7 @@
   {
     "symbol": "02432.HK",
     "code": "02432",
-    "name": "越疆",
+    "name": "越疆(一百)",
     "market": "hk",
     "asset_type": "stock",
     "currency": "HKD",
@@ -18189,6 +18171,15 @@
     "active": true
   },
   {
+    "symbol": "03364.HK",
+    "code": "03364",
+    "name": "袁记食品",
+    "market": "hk",
+    "asset_type": "stock",
+    "currency": "HKD",
+    "active": true
+  },
+  {
     "symbol": "03366.HK",
     "code": "03366",
     "name": "华侨城(亚洲)",
@@ -18660,6 +18651,15 @@
     "symbol": "03700.HK",
     "code": "03700",
     "name": "映宇宙",
+    "market": "hk",
+    "asset_type": "stock",
+    "currency": "HKD",
+    "active": true
+  },
+  {
+    "symbol": "03707.HK",
+    "code": "03707",
+    "name": "贝斯特材",
     "market": "hk",
     "asset_type": "stock",
     "currency": "HKD",
@@ -19451,7 +19451,7 @@
   {
     "symbol": "06063.HK",
     "code": "06063",
-    "name": "智中国际",
+    "name": "中国乳业",
     "market": "hk",
     "asset_type": "stock",
     "currency": "HKD",
@@ -21735,15 +21735,6 @@
     "active": true
   },
   {
-    "symbol": "08130.HK",
-    "code": "08130",
-    "name": "大地国际集团",
-    "market": "hk",
-    "asset_type": "stock",
-    "currency": "HKD",
-    "active": true
-  },
-  {
     "symbol": "08131.HK",
     "code": "08131",
     "name": "诺亚智能",
@@ -21818,7 +21809,7 @@
   {
     "symbol": "08146.HK",
     "code": "08146",
-    "name": "怡园酒业",
+    "name": "壹玖控股",
     "market": "hk",
     "asset_type": "stock",
     "currency": "HKD",
@@ -21945,15 +21936,6 @@
     "symbol": "08169.HK",
     "code": "08169",
     "name": "环康集团",
-    "market": "hk",
-    "asset_type": "stock",
-    "currency": "HKD",
-    "active": true
-  },
-  {
-    "symbol": "08172.HK",
-    "code": "08172",
-    "name": "拉近网娱",
     "market": "hk",
     "asset_type": "stock",
     "currency": "HKD",
@@ -22835,7 +22817,7 @@
   {
     "symbol": "08366.HK",
     "code": "08366",
-    "name": "浙江联合投资-新",
+    "name": "浙江联合投资",
     "market": "hk",
     "asset_type": "stock",
     "currency": "HKD",
@@ -22970,7 +22952,7 @@
   {
     "symbol": "08401.HK",
     "code": "08401",
-    "name": "华夏水务集团",
+    "name": "华夏水务集团-新",
     "market": "hk",
     "asset_type": "stock",
     "currency": "HKD",
@@ -24320,7 +24302,7 @@
   {
     "symbol": "09893.HK",
     "code": "09893",
-    "name": "比优集团",
+    "name": "比优控股",
     "market": "hk",
     "asset_type": "stock",
     "currency": "HKD",
