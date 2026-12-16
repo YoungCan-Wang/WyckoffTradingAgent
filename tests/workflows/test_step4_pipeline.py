@@ -128,6 +128,37 @@ def test_step4_candidate_meta_shadow_ignores_ai_classification(monkeypatch):
     assert blocked == 0
 
 
+def test_step4_candidate_meta_rag_hard_veto_even_under_shadow(monkeypatch):
+    """RAG 一票否决必须挡买单；shadow 只放开 LLM 分类，不放开确定性防雷。"""
+    monkeypatch.setenv("STEP4_AI_CANDIDATE_POLICY", "shadow")
+    symbols_info = [
+        {"code": "000001", "confirm_status": "confirmed"},
+        {"code": "600000", "confirm_status": "confirmed"},
+    ]
+    report = (
+        "## 💀 逻辑破产\n- 无\n\n## 🏹 处于起跳板\n- 000001\n\n"
+        "## 🛑 RAG 防雷剔除清单\n- 600000 浦发银行: 命中 立案、证监会、违规"
+    )
+
+    selected, blocked = _step4_candidate_meta(symbols_info, [], report, regime="NEUTRAL")
+
+    assert [item["code"] for item in selected] == ["000001"]
+    assert blocked == 1
+
+
+def test_step4_candidate_meta_rag_vetoed_flag_blocks_buy(monkeypatch):
+    monkeypatch.setenv("STEP4_AI_CANDIDATE_POLICY", "shadow")
+    symbols_info = [
+        {"code": "000001", "confirm_status": "confirmed"},
+        {"code": "600000", "confirm_status": "confirmed", "rag_vetoed": True},
+    ]
+
+    selected, blocked = _step4_candidate_meta(symbols_info, [], "", regime="NEUTRAL")
+
+    assert [item["code"] for item in selected] == ["000001"]
+    assert blocked == 1
+
+
 def test_step4_candidate_meta_deduplicates_codes(monkeypatch):
     monkeypatch.setenv("STEP4_AI_CANDIDATE_POLICY", "shadow")
     symbols_info = [
