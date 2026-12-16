@@ -377,7 +377,7 @@ flowchart LR
 
 Step4 不再默认把“Step3 起跳板”当成唯一入口。生产默认 `STEP4_AI_CANDIDATE_POLICY=veto_only`：程序先收集全部跨日确认、市场与候选护栏均允许的新仓候选，再剔除 Step3 明确归入“逻辑破产”的代码。AI不能把未确认、只读、观察或市场阻断候选升级成买入；对外部新仓给出的 `ATTACK` 也会被降为 `PROBE`。执行日水温为 `BEAR_REBOUND` / `CAUTION` 时，`trend_breakout` 确认候选不进入新仓名单；判定读 `AShareEntryResearchPolicy` 默认值与执行日水温。漏斗主路径用当日 `benchmark_context.regime`；`step4_from_supabase` 等空上下文入口经 `resolve_step4_gate_regime` 回落到 `market_signal_daily.benchmark_regime`（与 OMS 护栏同源，缺数则 `UNKNOWN`），并把库内 `primary_signal` / `entry_type` 还原为 `signal_type`，避免空串对 regime×signal 闸门 fail-open。与回放和影子账本同策略定义。
 
-候选审计只保留两种模式：`veto_only` 应用 Step3 的明确否决，`shadow` 仅记录分类用于实验对照。两种模式都不绕过跨日价格确认和 OMS。
+候选审计只保留两种模式：`veto_only` 应用 Step3 的明确否决，`shadow` 仅记录分类用于实验对照。两种模式都不绕过跨日价格确认、确定性 RAG 防雷硬闸门和 OMS；RAG 命中剔除的代码即使未进入三阵营模型，也不得进入 Step4 / 影子账本买单候选。
 
 ```mermaid
 flowchart TD
