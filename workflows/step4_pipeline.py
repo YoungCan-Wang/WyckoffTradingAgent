@@ -31,11 +31,12 @@ STEP4_REASON_MAP = {
 
 _CONFIRMED_STATUS_VALUES = {"confirmed", "已确认", "确认", "二次确认", "跨日确认"}
 _CONFIRMED_SOURCE_VALUES = {"signal_confirmed", "二次确认", "跨日确认"}
-# 入库后的跟踪标签：只有通过 is_recommendation_tracking_candidate（即本函数）的行
-# 才会被写成这些字面量。其中「跨日确认观察」含「观察」子串——若先跑
-# _UNCONFIRMED_MARKERS，step4_from_supabase 回读时会把起跳板买单整批否决。
-# 「市场拦截观察」「禁新仓-影子观察」不在此列，仍按观察态拦截。
-_TRACKING_POST_CONFIRM_STATUSES = frozenset({"跨日确认观察", "ai复核候选"})
+# 入库后的跟踪标签：仅「AI复核候选」由 is_recommendation_tracking_candidate
+# （已通过确认闸门的内存行）写出。回读时标签本身不含确认标记，须白名单放行，
+# 否则 step4_from_supabase 会丢掉全部已确认买单。
+# 「跨日确认观察」只由同日 l4_springboard 跟踪行使用，不是跨日确认——含「观察」
+# 必须走 _UNCONFIRMED_MARKERS，否则手动 Step4 会把数百只未确认起跳板当可买。
+_TRACKING_POST_CONFIRM_STATUSES = frozenset({"ai复核候选"})
 _UNCONFIRMED_MARKERS = (
     "unconfirmed",
     "not_confirmed",
