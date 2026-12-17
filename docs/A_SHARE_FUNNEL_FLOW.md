@@ -421,7 +421,7 @@ Step4 以 `trade_orders` 作为幂等事实源。Telegram 超时具有“可能�
 
 漏斗 Step2/3 成功后，`workflows/shadow_ledger_job.py` 另跑一套纸面账本：买许可与 Step4 规则准入相同，但只写 `shadow_*`。盘后定计划、次日官方开盘价成交，遵守 T+1 / 整手 / 涨跌停 / 费用；失败只记日志，不阻断漏斗。独立飞书卡标题为「影子账本 / paper」，不是实盘，也不是 `ic_shadow`。持仓区只列仍开着的仓，逐只展示盯市净收益（市值 − 含买费成本）及百分比；已卖光的名字不出现在持仓区，而是列在卡片末尾的「已清仓」节（全部回合，卖出日新的在前，买卖成交价与持有区间最低/最高及日期，区间缺日线时显示「待补」；内容超长时飞书自动分卡续发）。账户汇总的现金 / 净值 / 市值 / 累计不变。Web `/shadow` 只读同一套 `USER_SHADOW:*` 表：未登录只进登录页；登录后非会员看橱窗，有效星球会员看日流水、持仓净收益与「已清仓」表；服务端裁剪 payload。
 - 已清仓回合：某只票从空仓建仓到再次卖光算一个回合，仍持有的不算。盘后 `workflows/shadow_round_trips_job.py` 扫全部 `filled` 流水配对（`core/shadow_round_trips.py`），把买入日/买入价、卖出日/卖出价（按股数加权的次日开盘实际成交价，不含费用，不是信号日收盘）和持有区间最高/最低价写进清仓那笔 sell 的 `shadow_events.payload.round_trip`。区间高低取不复权日线（只走 TickFlow `none` → akshare 不复权，不走会静默给前复权价的兜底链），**买入日与卖出日两端都计入**；卖出在开盘，所以卖出日的高低含卖出后的盘中走势。拉不到日线时高低留空，下一交易日自动重试；已补齐的回合不再拉数据。补写失败只记一行，不影响当日账本与飞书卡。
-- Step4 新开仓确认采用字段级白名单：接受明确的 `confirmed` 状态、`signal_confirmed` 来源和受控确认标签；只要载荷含 `unconfirmed`、`pending`、`未确认`、`待确认` 或 `观察` 等否定状态，就先行拦截，不再用字符串包含关系推断确认。
+- Step4 新开仓确认采用字段级白名单：接受明确的 `confirmed` 状态、`signal_confirmed` 来源、受控确认标签，以及跟踪表回读专用的 `AI复核候选`（由已通过确认闸门的内存行写出）。同日 `l4_springboard` 跟踪标签 `跨日确认观察` 含「观察」，只用于归因观察，**不是**跨日确认，`step4_from_supabase` 回读时必须拦截；不得因标签名含「确认」而放行。只要载荷含 `unconfirmed`、`pending`、`未确认`、`待确认` 或 `观察` 等否定状态，就先行拦截。
 
 ### 报告执行纪律
 
@@ -589,7 +589,7 @@ efinance
 | `STEP4_BLOCK_BUY_ON_STALE_EXIT` | `1` | 持仓已跌破止损却连续多日未离场时禁止 `ATTACK` 重仓；小额 `PROBE` 与离场减仓不受影响，一字跌停日不计入拖延 |
 | `STEP4_NEW_POSITION_STOP_GUARD_DAYS` | `4` | 新仓倒挂止损保护期（自然日）；保护期内或 `buy_dt` 缺失时，同时高于成本和现价的止损不得触发 EXIT/TRIM |
 | `STEP4_REPAIR_PROBE_BUDGET_LIMIT` | `0.05` | `PANIC_REPAIR_CONFIRMED` 单票试探仓上限；同时最多只开放一只 |
-| `STEP4_REQUIRE_CONFIRMED_BUY_CANDIDATE` | `1` | Step4 新开仓只允许显式跨日确认候选；否定/观察状态优先拦截，不做模糊字符串匹配 |
+| `STEP4_REQUIRE_CONFIRMED_BUY_CANDIDATE` | `1` | Step4 新开仓只允许显式跨日确认候选（含回读标签 `AI复核候选`）；`跨日确认观察` 等同日起跳板观察态优先拦截 |
 | `STEP4_AI_CANDIDATE_POLICY` | `veto_only` | `veto_only` 只剔除逻辑破产；`shadow` 仅记录分类用于实验对照 |
 | `STEP4_BUY_BLOCK_REGIMES` | `UNKNOWN,NEUTRAL,PANIC_REPAIR,RISK_OFF,CRASH,BLACK_SWAN`（生产值；代码默认不含 NEUTRAL 但含 RISK_ON/BEAR_REBOUND） | 市场数据未就绪、过热与弱市均冻结新开仓。**同时决定正式推荐是否写入**：`resolve_market_trade_mode` 读同一份名单，禁买档返回 `execution_blocked`，不再出现「报告说可买、OMS 买不到」 |
 
