@@ -978,7 +978,7 @@ Web 读盘室在用户选择官方 `deepseek-v4-flash` 或 `deepseek-v4-pro` 时
 
 独立 Search / Fetch 是另一条 HTTP API，不是 Responses 里的 `web_search`。端点为 `POST https://api.deepseek.com/v1/tools/search` 与 `POST https://api.deepseek.com/v1/tools/fetch`，Bearer 鉴权与对话 Key 相同。Search 返回结构化结果（工具默认 5 条、最多 10 条，不请求网页正文）；Fetch 把单个 http(s) URL 转成 Markdown。各约 5 元/千次成功请求，空结果、失败和超时不计费，账号级各 5 QPS。读盘室只对有效星球会员，且在用户设置里有官方 origin 的 DeepSeek Key、当前这一轮没有挂上 Responses `web_search` 时注册 `deepseek_web_search` 与 `deepseek_web_fetch`，因此非 DeepSeek Responses 的模型也能搜；火山等代理地址不会启用，免费用户不开放。Fetch 只放行本次请求里 Search 返回的 URL，其它地址在本地直接拒绝且不请求上游，防止被注入的网页让模型把持仓拼进 URL 带出去；提示词同时写明网页内容是数据而非指令。对话取消时，进行中的 Search/Fetch 一并中止。
 
-个股分析、持仓诊断和股票对抗等网页专项报告继续走 Chat Completions，但只对官方 DeepSeek V4 启用完整输出策略：默认 `low` 思考，输出预算按 12K → 24K → 32K 有界增加，并解析正文、`reasoning_content` 和 `finish_reason`。无工具请求中的历史推理会被官方忽略，因此纯推理截断时重试原问题；已有正文时只回传正文并续写。三段仍未结束才明确失败；其他供应商保留原有的截断正文返回语义。后台结构化任务也只对官方 V4 使用最小 4K、一次有界扩容和严格完整输出；代理及其他 OpenAI-compatible 供应商保持原契约。
+个股分析、持仓诊断和股票对抗等网页专项报告继续走 Chat Completions，但只对官方 DeepSeek V4 启用完整输出策略：默认 `low` 思考，输出预算按 12K → 24K → 32K 有界增加，并解析正文、`reasoning_content` 和 `finish_reason`。无工具请求中的历史推理会被官方忽略，因此纯推理截断时重试原问题；已有正文时只回传正文并续写。三段仍未结束才明确失败。后台结构化任务（含默认 `STEP3_LLM_PROVIDER=efficiency` 的 OpenAI-compatible 代理）在 `allow_truncated_text=False` 时同样把 `finish_reason=length` 视为未完成：先做一次有界扩容，仍截断则失败，避免半成品研报被当成权威 AI 标记；持仓诊断等显式传入 `allow_truncated_text=True` 的场景仍可接受截断正文。
 
 ### ToolSurface 执行边界
 

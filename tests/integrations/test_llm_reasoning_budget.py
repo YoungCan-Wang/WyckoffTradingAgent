@@ -115,13 +115,41 @@ def test_partial_truncation_can_be_explicitly_accepted(monkeypatch: pytest.Monke
     assert len(calls) == 1
 
 
-def test_proxy_endpoint_keeps_generic_truncation_semantics(monkeypatch: pytest.MonkeyPatch) -> None:
-    calls = _patch_post(monkeypatch, [_Resp(_body("代理返回的半段", finish="length", reasoning_tokens=100))])
+def test_proxy_endpoint_retries_truncated_text_like_official(monkeypatch: pytest.MonkeyPatch) -> None:
+    """efficiency/代理也必须尊重 allow_truncated_text=False，否则 Step3 会权威落半成品。"""
+    calls = _patch_post(
+        monkeypatch,
+        [
+            _Resp(_body("代理返回的半段", finish="length", reasoning_tokens=100)),
+            _Resp(_body("代理完整正文")),
+        ],
+    )
 
-    assert _call(base_url="https://api.example.com/v1") == "代理返回的半段"
-    assert len(calls) == 1
+    assert _call(base_url="https://api.example.com/v1") == "代理完整正文"
+    assert [c["max_tokens"] for c in calls] == [6000, 12000]
     assert "thinking" not in calls[0]
     assert calls[0]["temperature"] == 0.4
+
+
+def test_proxy_endpoint_fails_closed_when_retry_still_truncated(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = _patch_post(
+        monkeypatch,
+        [_Resp(_body("仍被截断的半段", finish="length", reasoning_tokens=100))],
+    )
+
+    with pytest.raises(RuntimeError, match="输出被截断"):
+        _call(base_url="https://api.example.com/v1")
+    assert len(calls) == 2
+
+
+def test_proxy_endpoint_can_explicitly_accept_truncation(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = _patch_post(
+        monkeypatch,
+        [_Resp(_body("允许的代理半段", finish="length", reasoning_tokens=100))],
+    )
+
+    assert _call(base_url="https://api.example.com/v1", allow_truncated_text=True) == "允许的代理半段"
+    assert len(calls) == 1
 
 
 def test_model_name_does_not_enable_official_fields_on_gateway(monkeypatch: pytest.MonkeyPatch) -> None:

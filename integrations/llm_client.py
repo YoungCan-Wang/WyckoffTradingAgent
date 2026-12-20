@@ -364,9 +364,19 @@ def _completion_is_acceptable(
     strict_completion: bool,
     allow_truncated_text: bool,
 ) -> bool:
+    """非空正文可接受；截断仅在显式允许时放行。
+
+    旧逻辑在非官方代理上忽略 allow_truncated_text=False，把 finish_reason=length
+    的半成品直接当成功。Step3 默认 efficiency 走这条路径时，截断在「反面证据」
+    之前会把本应否决的代码留在起跳板池，并仍标记 ai_mark_authoritative。
+    strict_completion 仍留给官方 DeepSeek 的其它诊断分支使用。
+    """
+    _ = strict_completion
     if not completion.text:
         return False
-    return not strict_completion or completion.finish_reason != "length" or allow_truncated_text
+    if completion.finish_reason != "length":
+        return True
+    return allow_truncated_text
 
 
 def _compatible_retry_budget(
@@ -374,9 +384,9 @@ def _compatible_retry_budget(
     max_tokens: int,
     strict_completion: bool,
 ) -> int:
+    """截断时做一次有界扩容；空正文且无推理占用则不重试。"""
+    _ = strict_completion
     if completion.finish_reason != "length":
-        return 0
-    if completion.text and not strict_completion:
         return 0
     if not completion.text and completion.reasoning_tokens <= 0 and completion.reasoning_length <= 0:
         return 0
