@@ -153,6 +153,15 @@
     "active": true
   },
   {
+    "symbol": "AASE.US",
+    "code": "AASE",
+    "name": "Agassi Sports Entertainment Corp.",
+    "market": "us",
+    "asset_type": "stock",
+    "currency": "USD",
+    "active": true
+  },
+  {
     "symbol": "AAT.US",
     "code": "AAT",
     "name": "American Assets Trust, Inc.",
@@ -344,7 +353,7 @@
   {
     "symbol": "ABX.US",
     "code": "ABX",
-    "name": "Abacus Global Management, Inc. Class A",
+    "name": "BARRICK GOLD CORP",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -1046,7 +1055,7 @@
   {
     "symbol": "AEM.US",
     "code": "AEM",
-    "name": "AGNICO EAGLE MINES LTD",
+    "name": "伊格尔矿业",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -1325,7 +1334,7 @@
   {
     "symbol": "AGL.US",
     "code": "AGL",
-    "name": "JNB Anglo American Equity Fut c1",
+    "name": "agilon health inc",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -2684,7 +2693,7 @@
   {
     "symbol": "AMS.US",
     "code": "AMS",
-    "name": "American Shared Hospital Services",
+    "name": "Anglo American Platinum Ltd",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -3071,7 +3080,7 @@
   {
     "symbol": "AP.US",
     "code": "AP",
-    "name": "Aboitiz 电力",
+    "name": "安博科-匹兹堡",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -4808,7 +4817,7 @@
   {
     "symbol": "AWK.US",
     "code": "AWK",
-    "name": "福兴集团",
+    "name": "美国水业",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -4979,16 +4988,7 @@
   {
     "symbol": "AYI.US",
     "code": "AYI",
-    "name": "Acuity Inc.",
-    "market": "us",
-    "asset_type": "stock",
-    "currency": "USD",
-    "active": true
-  },
-  {
-    "symbol": "AYTU.US",
-    "code": "AYTU",
-    "name": "Aytu BioPharma, Inc.",
+    "name": "A1 Investments & Resources Ltd",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -5042,7 +5042,7 @@
   {
     "symbol": "AZR.US",
     "code": "AZR",
-    "name": "联合食品",
+    "name": "Azora Therapeutics, Inc.",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -5769,15 +5769,6 @@
     "active": true
   },
   {
-    "symbol": "BDCZ.US",
-    "code": "BDCZ",
-    "name": "ETRACS MarketVector Business Development Companies Liquid Index ETN due April 26, 2041",
-    "market": "us",
-    "asset_type": "stock",
-    "currency": "USD",
-    "active": true
-  },
-  {
     "symbol": "BDJ.US",
     "code": "BDJ",
     "name": "Blackrock Enhanced Equity Dividend Trust",
@@ -6374,7 +6365,7 @@
   {
     "symbol": "BID.US",
     "code": "BID",
-    "name": "Tribeca Strategic Acquisition Corp. Class A",
+    "name": "JOINT STOCK COMMERCIAL BANK FOR INVESTMENT AND DEVELOPMENT OF VIETNAM",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -7904,7 +7895,7 @@
   {
     "symbol": "BTI.US",
     "code": "BTI",
-    "name": "JNB British Ameri Tobacco Fut c1",
+    "name": "英美烟草",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -14409,15 +14400,6 @@
     "active": true
   },
   {
-    "symbol": "DRMA.US",
-    "code": "DRMA",
-    "name": "Dermata Therapeutics, Inc.",
-    "market": "us",
-    "asset_type": "stock",
-    "currency": "USD",
-    "active": true
-  },
-  {
     "symbol": "DRS.US",
     "code": "DRS",
     "name": "Leonardo DRS, Inc.",
@@ -15284,7 +15266,7 @@
   {
     "symbol": "EFTY.US",
     "code": "EFTY",
-    "name": "Thrive Capital group Company Limited",
+    "name": "Etoiles Capital Group Co., Ltd.",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -15500,7 +15482,7 @@
   {
     "symbol": "EL.US",
     "code": "EL",
-    "name": "ESSILORLUXOTTICA",
+    "name": "雅诗兰黛",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -17343,6 +17325,15 @@
     "active": true
   },
   {
+    "symbol": "FBLL.US",
+    "code": "FBLL",
+    "name": "Football Manager SPAC, Inc. Class A",
+    "market": "us",
+    "asset_type": "stock",
+    "currency": "USD",
+    "active": true
+  },
+  {
     "symbol": "FBNC.US",
     "code": "FBNC",
     "name": "第一万能金控",
@@ -17778,6 +17769,15 @@
     "symbol": "FFIV.US",
     "code": "FFIV",
     "name": "F5, Inc.",
+    "market": "us",
+    "asset_type": "stock",
+    "currency": "USD",
+    "active": true
+  },
+  {
+    "symbol": "FFM.US",
+    "code": "FFM",
+    "name": "Fairmount Biotech Opportunities Corp.",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -19269,15 +19269,6 @@
     "active": true
   },
   {
-    "symbol": "FULC.US",
-    "code": "FULC",
-    "name": "Fulcrum Therapeutics, Inc.",
-    "market": "us",
-    "asset_type": "stock",
-    "currency": "USD",
-    "active": true
-  },
-  {
     "symbol": "FULT.US",
     "code": "FULT",
     "name": "富尔顿金融",
@@ -20648,7 +20639,7 @@
   {
     "symbol": "GM.US",
     "code": "GM",
-    "name": "General Motors Company",
+    "name": "通用汽车",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -25191,15 +25182,6 @@
     "active": true
   },
   {
-    "symbol": "IRDM.US",
-    "code": "IRDM",
-    "name": "铱星通讯",
-    "market": "us",
-    "asset_type": "stock",
-    "currency": "USD",
-    "active": true
-  },
-  {
     "symbol": "IREN.US",
     "code": "IREN",
     "name": "IREN Limited",
@@ -25587,15 +25569,6 @@
     "active": true
   },
   {
-    "symbol": "JACS.US",
-    "code": "JACS",
-    "name": "Jackson Acquisition Co. II Class A",
-    "market": "us",
-    "asset_type": "stock",
-    "currency": "USD",
-    "active": true
-  },
-  {
     "symbol": "JAGU.US",
     "code": "JAGU",
     "name": "Jaguar Uranium Corp. Class A",
@@ -25823,7 +25796,7 @@
   {
     "symbol": "JEM.US",
     "code": "JEM",
-    "name": "707 Cayman Holdings Limited",
+    "name": "707 Cayman Holdings Limited Class A",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -26991,24 +26964,6 @@
     "active": true
   },
   {
-    "symbol": "KRAQ.US",
-    "code": "KRAQ",
-    "name": "KRAKacquisition Corp. Class A",
-    "market": "us",
-    "asset_type": "stock",
-    "currency": "USD",
-    "active": true
-  },
-  {
-    "symbol": "KRAQU.US",
-    "code": "KRAQU",
-    "name": "KRAKacquisition Corp",
-    "market": "us",
-    "asset_type": "stock",
-    "currency": "USD",
-    "active": true
-  },
-  {
     "symbol": "KRC.US",
     "code": "KRC",
     "name": "吉劳埃地产",
@@ -27668,7 +27623,7 @@
   {
     "symbol": "LCLN.US",
     "code": "LCLN",
-    "name": "Lincoln International, Inc.",
+    "name": "Lincoln International, Inc. Class A",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -28254,6 +28209,15 @@
     "symbol": "LIQT.US",
     "code": "LIQT",
     "name": "LiqTech International, Inc.",
+    "market": "us",
+    "asset_type": "stock",
+    "currency": "USD",
+    "active": true
+  },
+  {
+    "symbol": "LIS.US",
+    "code": "LIS",
+    "name": "LIS Technologies Inc.",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -31826,7 +31790,7 @@
   {
     "symbol": "MTN.US",
     "code": "MTN",
-    "name": "MTN集团",
+    "name": "Vail Resorts, Inc.",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -33077,7 +33041,7 @@
   {
     "symbol": "NG.US",
     "code": "NG",
-    "name": "NovaGold Corporation",
+    "name": "Novagold Resources Inc",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -34110,6 +34074,24 @@
     "active": true
   },
   {
+    "symbol": "NTAQ.US",
+    "code": "NTAQ",
+    "name": "KRAKacquisition Corp. Class A",
+    "market": "us",
+    "asset_type": "stock",
+    "currency": "USD",
+    "active": true
+  },
+  {
+    "symbol": "NTAQU.US",
+    "code": "NTAQU",
+    "name": "KRAKacquisition Corp",
+    "market": "us",
+    "asset_type": "stock",
+    "currency": "USD",
+    "active": true
+  },
+  {
     "symbol": "NTB.US",
     "code": "NTB",
     "name": "Bank of N.T. Butterfield & Son Limited (The)",
@@ -34157,7 +34139,7 @@
   {
     "symbol": "NTH.US",
     "code": "NTH",
-    "name": "Kensington Capital Acquisition Corp. VI",
+    "name": "Nth Cycle Holdings, Inc.",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -35256,15 +35238,6 @@
     "symbol": "OGI.US",
     "code": "OGI",
     "name": "Organigram Global Inc.",
-    "market": "us",
-    "asset_type": "stock",
-    "currency": "USD",
-    "active": true
-  },
-  {
-    "symbol": "OGN.US",
-    "code": "OGN",
-    "name": "Organon & Co.",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -42176,7 +42149,7 @@
   {
     "symbol": "SAR.US",
     "code": "SAR",
-    "name": "Saracen Mineral Holdings Ltd",
+    "name": "Saratoga Investment Corp.",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -43839,6 +43812,15 @@
     "active": true
   },
   {
+    "symbol": "SLTE.US",
+    "code": "SLTE",
+    "name": "Slate Medicines, Inc.",
+    "market": "us",
+    "asset_type": "stock",
+    "currency": "USD",
+    "active": true
+  },
+  {
     "symbol": "SLVM.US",
     "code": "SLVM",
     "name": "Sylvamo Corporation",
@@ -43932,15 +43914,6 @@
     "symbol": "SMG.US",
     "code": "SMG",
     "name": "Scotts Miracle-Gro Company Class A",
-    "market": "us",
-    "asset_type": "stock",
-    "currency": "USD",
-    "active": true
-  },
-  {
-    "symbol": "SMHB.US",
-    "code": "SMHB",
-    "name": "ETRACS Monthly Pay 2x Leveraged Small Cap High Dividend ETN Series B",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -45201,15 +45174,6 @@
     "symbol": "STE.US",
     "code": "STE",
     "name": "STERIS plc",
-    "market": "us",
-    "asset_type": "stock",
-    "currency": "USD",
-    "active": true
-  },
-  {
-    "symbol": "STEM.US",
-    "code": "STEM",
-    "name": "Stem Inc",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",
@@ -47799,15 +47763,6 @@
     "active": true
   },
   {
-    "symbol": "TRIB.US",
-    "code": "TRIB",
-    "name": "三一生物科技",
-    "market": "us",
-    "asset_type": "stock",
-    "currency": "USD",
-    "active": true
-  },
-  {
     "symbol": "TRIN.US",
     "code": "TRIN",
     "name": "Trinity Capital, Inc.",
@@ -48801,15 +48756,6 @@
     "symbol": "UCFI.US",
     "code": "UCFI",
     "name": "中国粮投",
-    "market": "us",
-    "asset_type": "stock",
-    "currency": "USD",
-    "active": true
-  },
-  {
-    "symbol": "UCIB.US",
-    "code": "UCIB",
-    "name": "ETRACS UBS Bloomberg Constant Maturity Commodity Index (CMCI) Total Return ETN Series B due April 5, 2038",
     "market": "us",
     "asset_type": "stock",
     "currency": "USD",

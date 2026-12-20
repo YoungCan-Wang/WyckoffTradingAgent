@@ -2792,7 +2792,7 @@
   {
     "symbol": "00381.HK",
     "code": "00381",
-    "name": "权识国际(新)",
+    "name": "权识国际",
     "market": "hk",
     "asset_type": "stock",
     "currency": "HKD",
@@ -5807,7 +5807,7 @@
   {
     "symbol": "00858.HK",
     "code": "00858",
-    "name": "精优药业",
+    "name": "精优药业(新)",
     "market": "hk",
     "asset_type": "stock",
     "currency": "HKD",
@@ -6230,7 +6230,7 @@
   {
     "symbol": "00918.HK",
     "code": "00918",
-    "name": "龙翼航空科技",
+    "name": "龙翼航空(一千)",
     "market": "hk",
     "asset_type": "stock",
     "currency": "HKD",
@@ -8318,7 +8318,7 @@
   {
     "symbol": "01236.HK",
     "code": "01236",
-    "name": "乐动机器人-一百",
+    "name": "乐动机器人",
     "market": "hk",
     "asset_type": "stock",
     "currency": "HKD",
@@ -15822,6 +15822,15 @@
     "active": true
   },
   {
+    "symbol": "02437.HK",
+    "code": "02437",
+    "name": "坦博尔",
+    "market": "hk",
+    "asset_type": "stock",
+    "currency": "HKD",
+    "active": true
+  },
+  {
     "symbol": "02438.HK",
     "code": "02438",
     "name": "出门问问",
@@ -17624,7 +17633,7 @@
   {
     "symbol": "02797.HK",
     "code": "02797",
-    "name": "齐云山食品-一百",
+    "name": "齐云山食品",
     "market": "hk",
     "asset_type": "stock",
     "currency": "HKD",
@@ -19944,15 +19953,6 @@
     "active": true
   },
   {
-    "symbol": "06611.HK",
-    "code": "06611",
-    "name": "三巽集团",
-    "market": "hk",
-    "asset_type": "stock",
-    "currency": "HKD",
-    "active": true
-  },
-  {
     "symbol": "06613.HK",
     "code": "06613",
     "name": "蓝思科技",
@@ -20307,6 +20307,15 @@
     "symbol": "06745.HK",
     "code": "06745",
     "name": "滨化股份",
+    "market": "hk",
+    "asset_type": "stock",
+    "currency": "HKD",
+    "active": true
+  },
+  {
+    "symbol": "06800.HK",
+    "code": "06800",
+    "name": "晶存科技",
     "market": "hk",
     "asset_type": "stock",
     "currency": "HKD",
@@ -21081,6 +21090,15 @@
     "symbol": "07672.HK",
     "code": "07672",
     "name": "芯德半导体",
+    "market": "hk",
+    "asset_type": "stock",
+    "currency": "HKD",
+    "active": true
+  },
+  {
+    "symbol": "07682.HK",
+    "code": "07682",
+    "name": "保济元和TCM",
     "market": "hk",
     "asset_type": "stock",
     "currency": "HKD",
@@ -22520,7 +22538,7 @@
   {
     "symbol": "08297.HK",
     "code": "08297",
-    "name": "海纳星空科技-新",
+    "name": "海纳星空科技",
     "market": "hk",
     "asset_type": "stock",
     "currency": "HKD",
