@@ -88,7 +88,7 @@ def test_fetch_fuyao_stock_timeline_news_respects_replay_cutoff_and_upper_bound(
             "jump_url": "https://example.com/no-ts",
         },
     ]
-    monkeypatch.setattr(mod, "fuyao_get", lambda *_a, **_kw: {"items": items})
+    monkeypatch.setattr(mod, "fuyao_get", lambda *_a, **_kw: {"items": items, "has_more": False})
 
     news = mod.fetch_fuyao_stock_timeline_news(
         "300033",
@@ -100,6 +100,78 @@ def test_fetch_fuyao_stock_timeline_news_respects_replay_cutoff_and_upper_bound(
     assert len(news) == 1
     assert news[0]["title"] == "目标日内公告"
     assert news[0]["url"] == "https://example.com/in-window"
+
+
+def test_fetch_fuyao_stock_timeline_news_follows_has_more_until_lookback(monkeypatch) -> None:
+    """Page-1 fluff must not hide in-window veto news that only appears after cursor pagination."""
+    calls: list[dict[str, Any] | None] = []
+    # 2026-10-10 12:00 CST in-window; 2026-09-20 12:00 CST older than 7d lookback from 10-11
+    pages = {
+        "first": {
+            "items": [
+                {
+                    "id": "p1-fluff",
+                    "title": "股价异动解读",
+                    "summary": "短线情绪回暖",
+                    "publish_time_ms": 1791604800000,
+                    "jump_url": "https://example.com/fluff",
+                }
+            ],
+            "has_more": True,
+            "offset": "cursor-page-2",
+        },
+        "cursor-page-2": {
+            "items": [
+                {
+                    "id": "p2-veto",
+                    "title": "证监会立案调查",
+                    "summary": "因涉嫌信披违规被立案",
+                    "publish_time_ms": 1791518400000,  # 2026-10-09 12:00 CST
+                    "jump_url": "https://example.com/veto",
+                },
+                {
+                    "id": "p1-fluff",  # adjacent-page duplicate per API contract
+                    "title": "股价异动解读",
+                    "summary": "短线情绪回暖",
+                    "publish_time_ms": 1791604800000,
+                    "jump_url": "https://example.com/fluff",
+                },
+            ],
+            "has_more": True,
+            "offset": "cursor-page-3",
+        },
+        "cursor-page-3": {
+            "items": [
+                {
+                    "id": "p3-old",
+                    "title": "超窗旧闻",
+                    "summary": "旧事项",
+                    "publish_time_ms": 1789876800000,
+                    "jump_url": "https://example.com/old",
+                }
+            ],
+            "has_more": True,
+            "offset": "cursor-page-4",
+        },
+    }
+
+    def _fake_get(path: str, params: dict[str, Any] | None = None, **_kwargs) -> dict[str, Any] | None:
+        assert path == "/api/news/stock/timeline-list"
+        assert params is not None
+        calls.append(params)
+        return pages.get(str(params.get("offset")))
+
+    monkeypatch.setattr(mod, "fuyao_get", _fake_get)
+    news = mod.fetch_fuyao_stock_timeline_news(
+        "300033",
+        lookback_days=7,
+        as_of_day=date(2026, 10, 11),
+        api_key="test-key",
+    )
+
+    assert [c.get("offset") for c in calls] == ["first", "cursor-page-2", "cursor-page-3"]
+    assert [row["title"] for row in news] == ["股价异动解读", "证监会立案调查"]
+    assert news[1]["url"] == "https://example.com/veto"
 
 
 def test_fetch_fuyao_step3_context_live_formats_market_and_stock_facts(monkeypatch) -> None:
