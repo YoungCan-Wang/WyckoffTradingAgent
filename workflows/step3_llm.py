@@ -287,5 +287,10 @@ def _append_leak_warning(track: str, report: str, selected_codes: list[str]) -> 
     leaked = set(re.findall(r"\b(\d{6})\b", report)) - input_set
     if leaked:
         print(f"[step3] ⚠ {track} 轨报告中出现非本轨标的: {','.join(sorted(leaked))}")
-        report += f"\n\n> ⚠ 以下代码不在{track}轨输入集中，可能为模型幻觉: {', '.join(sorted(leaked))}"
+        # Peer ## heading ends an open「处于起跳板」section. Without it, the
+        # trailing blockquote stays inside the camp when「反面证据」was omitted
+        # (_has_required_sections does not require that heading), and
+        # extract_operation_pool_codes / verdicts treat leak codes as springboard
+        # → is_ai_recommended / Step4 pool.
+        report += f"\n\n## 跨轨泄漏告警\n> ⚠ 以下代码不在{track}轨输入集中，可能为模型幻觉: {', '.join(sorted(leaked))}"
     return report
