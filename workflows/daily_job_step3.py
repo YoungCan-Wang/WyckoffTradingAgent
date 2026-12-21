@@ -61,7 +61,9 @@ def run_step3_stage(
     springboard_codes, springboard_updates = ([], {})
     verdicts: dict[str, str] = {}
     ai_mark_authoritative = False
-    if step3_ok and report_text:
+    # Feishu push is after the LLM report; a webhook blip must not skip AI marks.
+    report_usable = bool(report_text) and (step3_ok or step3_err == STEP3_REASON_MAP["feishu_failed"])
+    if report_usable:
         parsed = parse_step3_springboards(report_text, symbols_info, cfg.logs_path)
         if parsed is None:
             log_line("Step3 批量研报: 起跳板未权威解析，跳过 AI 标记以保留库内既有 is_ai_recommended", cfg.logs_path)
