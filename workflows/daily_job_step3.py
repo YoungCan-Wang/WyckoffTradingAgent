@@ -154,6 +154,9 @@ def persist_step3_signal_observations(
 ) -> bool:
     persist_ic_shadow_pool(step2, cfg)
     if step2.ok and step2.details:
+        # Match mark_step3_outputs: non-authoritative Step3 must not rewrite AI flags.
+        # Passing springboard_codes=[] here used to upsert ai_recommended=False and wipe
+        # same-day True marks while recommendation_tracking was correctly preserved.
         return signal_observations.persist_signal_observations(
             step2.details,
             step2.benchmark_context,
@@ -162,6 +165,7 @@ def persist_step3_signal_observations(
             trade_date=latest_trade_date_str(),
             dry_run=cfg.suppress_shared_side_effects(),
             log_fn=log_line,
+            preserve_ai_recommended=not step3.ai_mark_authoritative,
         )
     return True
 

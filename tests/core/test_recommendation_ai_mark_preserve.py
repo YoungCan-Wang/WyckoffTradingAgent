@@ -43,6 +43,74 @@ def test_mark_step3_outputs_skips_when_not_authoritative(monkeypatch):
     assert calls == []
 
 
+def test_persist_observations_omits_ai_flag_when_step3_not_authoritative(monkeypatch):
+    """Same-day re-run with failed Step3 must not upsert ai_recommended=False."""
+    from workflows.daily_job_common import Step2StageResult
+    from workflows.daily_job_step3 import persist_step3_signal_observations
+
+    captured: dict[str, object] = {}
+
+    class _Cfg:
+        logs_path = None
+        preview_only = False
+
+        def suppress_shared_side_effects(self) -> bool:
+            return self.preview_only
+
+    def _fake_persist(*args, **kwargs):
+        captured["args"] = args
+        captured["kwargs"] = kwargs
+        return True
+
+    monkeypatch.setattr(
+        "workflows.daily_signal_observations.persist_signal_observations",
+        _fake_persist,
+    )
+    monkeypatch.setattr(
+        "workflows.daily_job_step3.latest_trade_date_str",
+        lambda: "2026-12-12",
+    )
+    step2 = Step2StageResult(
+        ok=True,
+        symbols_info=[{"code": "600519"}],
+        benchmark_context={"regime": "NEUTRAL"},
+        details={"triggers": {"sos": [("600519", 1.0)]}},
+        summary_item={"ok": True},
+        blocking_failure=False,
+    )
+    step3 = Step3StageResult(
+        report_text="",
+        springboard_codes=[],
+        springboard_updates={},
+        summary_item={"ok": False, "err": "llm_failed"},
+        ai_mark_authoritative=False,
+    )
+    assert persist_step3_signal_observations(step2, step3, _Cfg()) is True
+    assert captured["kwargs"]["preserve_ai_recommended"] is True
+
+
+def test_persist_signal_observations_strips_ai_recommended_when_preserving(monkeypatch):
+    import integrations.supabase_signal_feedback as signal_feedback
+    from workflows.daily_signal_observations import persist_signal_observations
+
+    written: list[list[dict]] = []
+    monkeypatch.setattr(
+        signal_feedback,
+        "upsert_signal_observations",
+        lambda rows: written.append(rows) or len(rows),
+    )
+    ok = persist_signal_observations(
+        {"triggers": {"sos": [("600519", 1.0)]}, "selected_for_ai": ["600519"]},
+        {"regime": "NEUTRAL"},
+        [],
+        None,
+        trade_date="2026-12-12",
+        preserve_ai_recommended=True,
+    )
+    assert ok is True
+    assert written and all("ai_recommended" not in row for row in written[0])
+
+
 def test_mark_step3_outputs_runs_when_authoritative_empty_pool(monkeypatch):
     calls: list[object] = []
 
