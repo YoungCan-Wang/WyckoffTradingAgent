@@ -21,6 +21,8 @@ class _FakeQuery:
         self.action = ""
         self.payload = None
         self.filters: list[tuple[str, object]] = []
+        self._range: tuple[int, int] | None = None
+        self._limit: int | None = None
 
     def select(self, *_args, **_kwargs):
         self.action = "select"
@@ -47,7 +49,12 @@ class _FakeQuery:
     def order(self, *_args, **_kwargs):
         return self
 
-    def limit(self, _value: int):
+    def limit(self, value: int):
+        self._limit = int(value)
+        return self
+
+    def range(self, start: int, end: int):
+        self._range = (int(start), int(end))
         return self
 
     def execute(self):
@@ -57,10 +64,18 @@ class _FakeQuery:
                 "action": self.action,
                 "payload": self.payload,
                 "filters": list(self.filters),
+                "range": self._range,
+                "limit": self._limit,
             }
         )
         if self.action == "select" and self.table == "trade_orders":
-            return SimpleNamespace(data=list(self.client.trade_orders))
+            rows = list(self.client.trade_orders)
+            if self._range is not None:
+                start, end = self._range
+                rows = rows[start : end + 1]
+            elif self._limit is not None:
+                rows = rows[: self._limit]
+            return SimpleNamespace(data=rows)
         if self.action == "select":
             return SimpleNamespace(data=list(self.client.position_rows))
         return SimpleNamespace(data=[self.payload])
@@ -222,6 +237,36 @@ def test_approved_entry_stop_ignores_ticket_dated_after_fill():
     client = _FakeClient(trade_orders=[_entry_ticket(9.4, "2026-05-16")])
 
     assert _approved_entry_stop_loss(client, "USER_LIVE:u1", "600000", "2026-05-15") is None
+
+
+def test_approved_entry_stop_survives_other_symbol_flood():
+    """Fills do not clear APPROVED status; other-code floods must not hide this ticket."""
+    flood = [
+        {
+            "id": i,
+            "code": f"{600001 + (i % 50):06d}",
+            "action": "PROBE",
+            "status": "APPROVED",
+            "stop_loss": 1.0,
+            "trade_date": "2026-05-15",
+            "created_at": "2026-05-15T15:00:00+00:00",
+        }
+        for i in range(120)
+    ]
+    target = {
+        "id": 999,
+        "code": "600000",
+        "action": "PROBE",
+        "status": "APPROVED",
+        "stop_loss": 9.4,
+        "trade_date": "2026-05-14",
+        "created_at": "2026-05-14T15:00:00+00:00",
+    }
+    client = _FakeClient(trade_orders=[*flood, target])
+
+    assert _approved_entry_stop_loss(client, "USER_LIVE:u1", "600000", "2026-05-15") == 9.4
+    ranges = [call["range"] for call in client.calls if call["table"] == "trade_orders"]
+    assert ranges and ranges[0] == (0, 499)
 
 
 def _record_new_buy(monkeypatch, client: _FakeClient, price: float) -> list[dict]:
