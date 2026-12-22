@@ -34,7 +34,9 @@ def _dummy_cfg(*, replay: bool = False, preview: bool = False) -> runtime.DailyJ
 def test_daily_job_backstop_skips_when_regime_and_step3_observations_exist(monkeypatch):
     logs: list[str] = []
     monkeypatch.setattr(step4_pipeline, "latest_trade_date_str", lambda: "2026-12-02")
-    monkeypatch.setattr(market_signal, "load_market_signal_daily", lambda td: {"trade_date": td, "regime": "RISK_OFF"})
+    monkeypatch.setattr(
+        market_signal, "load_market_signal_daily", lambda td: {"trade_date": td, "benchmark_regime": "RISK_OFF"}
+    )
     monkeypatch.setattr(signal_feedback, "count_daily_observation_completion", lambda td, market="cn": (1, 1))
 
     assert runtime.daily_job_backstop_should_skip(None, lambda msg, _path: logs.append(msg)) is True
@@ -44,11 +46,35 @@ def test_daily_job_backstop_skips_when_regime_and_step3_observations_exist(monke
 def test_daily_job_backstop_runs_when_step3_grading_incomplete(monkeypatch):
     logs: list[str] = []
     monkeypatch.setattr(step4_pipeline, "latest_trade_date_str", lambda: "2026-12-02")
-    monkeypatch.setattr(market_signal, "load_market_signal_daily", lambda td: {"trade_date": td, "regime": "RISK_OFF"})
+    monkeypatch.setattr(
+        market_signal, "load_market_signal_daily", lambda td: {"trade_date": td, "benchmark_regime": "RISK_OFF"}
+    )
     monkeypatch.setattr(signal_feedback, "count_daily_observation_completion", lambda td, market="cn": (1, 0))
 
     assert runtime.daily_job_backstop_should_skip(None, lambda msg, _path: logs.append(msg)) is False
-    assert any("Step3 起跳板分级未完成" in line for line in logs)
+    assert any("Step3 观察样本未完整落库" in line for line in logs)
+
+
+def test_daily_job_backstop_runs_when_observations_missing_after_benchmark(monkeypatch):
+    """Step2 writes benchmark_regime before observations; zero rows must not look complete."""
+    logs: list[str] = []
+    monkeypatch.setattr(step4_pipeline, "latest_trade_date_str", lambda: "2026-12-02")
+    monkeypatch.setattr(
+        market_signal, "load_market_signal_daily", lambda td: {"trade_date": td, "benchmark_regime": "RISK_OFF"}
+    )
+    monkeypatch.setattr(signal_feedback, "count_daily_observation_completion", lambda td, market="cn": (0, 0))
+
+    assert runtime.daily_job_backstop_should_skip(None, lambda msg, _path: logs.append(msg)) is False
+    assert any("Step3 观察样本未完整落库" in line for line in logs)
+
+
+def test_daily_job_backstop_ignores_legacy_regime_alias(monkeypatch):
+    logs: list[str] = []
+    monkeypatch.setattr(step4_pipeline, "latest_trade_date_str", lambda: "2026-12-02")
+    monkeypatch.setattr(market_signal, "load_market_signal_daily", lambda td: {"trade_date": td, "regime": "RISK_OFF"})
+
+    assert runtime.daily_job_backstop_should_skip(None, lambda msg, _path: logs.append(msg)) is False
+    assert any("盘后市场信号尚未落库" in line for line in logs)
 
 
 def test_daily_job_backstop_runs_when_postmarket_regime_missing(monkeypatch):
