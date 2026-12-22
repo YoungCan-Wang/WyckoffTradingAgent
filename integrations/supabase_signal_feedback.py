@@ -9,6 +9,7 @@ from datetime import date, timedelta
 from typing import Any
 
 from core.constants import (
+    TABLE_RECOMMENDATION_TRACKING,
     TABLE_SIGNAL_HEALTH_DAILY,
     TABLE_SIGNAL_OBSERVATIONS,
     TABLE_SIGNAL_OUTCOMES,
@@ -505,32 +506,56 @@ def load_policy_shadow_runs(days: int = 30, limit: int = 1000, market: str = "cn
 
 
 def count_daily_observation_completion(trade_date: str, market: str = "cn") -> tuple[int, int] | None:
-    """Return (any_row_flag, graded_row_flag) for trade_date, or None when unavailable."""
+    """Return (any_observation_flag, step3_ai_complete_flag), or None when unavailable.
+
+    ``springboard_grade`` is Step2 technical scoring and is always non-null once a row
+    exists (``\"none\"`` or a combo). It must not be treated as Step3 LLM completion.
+    Step3 completion is an authoritative ``mark_ai_recommendations`` write: either
+    ``is_ai_recommended=true`` or a non-null ``step3_verdict`` on recommendation_tracking.
+    """
     if not _configured():
         return None
     client = None
     try:
         client = _admin()
+        day = str(trade_date).strip()
         any_rows = (
             client.table(TABLE_SIGNAL_OBSERVATIONS)
             .select("code")
             .eq("market", market)
-            .eq("trade_date", str(trade_date).strip())
+            .eq("trade_date", day)
             .limit(1)
             .execute()
         )
         if not (any_rows.data or []):
             return (0, 0)
-        graded_rows = (
-            client.table(TABLE_SIGNAL_OBSERVATIONS)
-            .select("code")
-            .eq("market", market)
-            .eq("trade_date", str(trade_date).strip())
-            .not_.is_("springboard_grade", "null")
-            .limit(1)
-            .execute()
-        )
-        return (1, 1 if (graded_rows.data or []) else 0)
+        if market != "cn":
+            # HK/US backstop is not wired; keep the observation-only half of the probe.
+            return (1, 0)
+        recommend_date = int(day.replace("-", "")[:8])
+        return (1, 1 if _step3_ai_mark_present(client, recommend_date) else 0)
     finally:
         if client is not None:
             _close(client)
+
+
+def _step3_ai_mark_present(client: Any, recommend_date: int) -> bool:
+    ai_rows = (
+        client.table(TABLE_RECOMMENDATION_TRACKING)
+        .select("code")
+        .eq("recommend_date", recommend_date)
+        .eq("is_ai_recommended", True)
+        .limit(1)
+        .execute()
+    )
+    if ai_rows.data:
+        return True
+    verdict_rows = (
+        client.table(TABLE_RECOMMENDATION_TRACKING)
+        .select("code")
+        .eq("recommend_date", recommend_date)
+        .not_.is_("step3_verdict", "null")
+        .limit(1)
+        .execute()
+    )
+    return bool(verdict_rows.data)
