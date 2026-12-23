@@ -133,6 +133,18 @@ def merge_event_payload(account_id: str, event_key: str, patch: dict[str, Any], 
     return bool(result.data)
 
 
+def resolve_shadow_nav_as_of(as_of: date) -> date:
+    """Map a calendar as_of onto the latest A-share trade date on/before it.
+
+    Weekend/holiday top-ups otherwise write ``shadow_nav_daily`` on a calendar
+    day that ``persist_shadow_session`` never overwrites (session as_of is always
+    a trade date), leaving a stale NAV tail on the showcase curve.
+    """
+    from integrations.fetch_a_share_csv import resolve_trading_window
+
+    return resolve_trading_window(end_calendar_day=as_of, trading_days=5).end_trade_date
+
+
 def persist_shadow_session(
     *,
     account_id: str,
@@ -153,6 +165,9 @@ def persist_shadow_session(
     _replace_positions(account_id, book)
     _insert_events(account_id, as_of, fills)
     _upsert_nav(account_id, as_of, nav)
+    # Drop calendar-day NAV rows written by weekend/holiday top-ups after this
+    # trade date; session persist only upserts ``as_of`` and would leave them.
+    _prune_nav_after(account_id, as_of)
 
 
 def _upsert_account(account_id: str, as_of: date, book: ShadowBook, nav: dict[str, float]) -> None:
@@ -199,13 +214,16 @@ def topup_shadow_cash(
     book.cash = round(book.cash + delta, 2)
     book.initial_capital = round(book.initial_capital + delta, 2)
     nav = book_nav_summary(book)
+    nav_as_of = resolve_shadow_nav_as_of(as_of)
     _record_deposit_event(account_id, dep_key, clean_id, as_of, delta, prev_cash, prev_cap, book)
-    _upsert_account(account_id, as_of, book, nav)
-    _upsert_topup_nav(account_id, as_of, nav)
+    _upsert_account(account_id, nav_as_of, book, nav)
+    _upsert_topup_nav(account_id, nav_as_of, nav)
     return {
         "applied": True,
         "event_key": dep_key,
         "amount": delta,
+        "as_of": as_of.isoformat(),
+        "nav_as_of": nav_as_of.isoformat(),
         "prev_cash": prev_cash,
         "prev_initial_capital": prev_cap,
         **nav,
@@ -347,6 +365,10 @@ def _upsert_nav(account_id: str, as_of: date, nav: dict[str, float]) -> None:
         {"account_id": account_id, "as_of": as_of.isoformat(), **nav},
         on_conflict="account_id,as_of",
     ).execute()
+
+
+def _prune_nav_after(account_id: str, as_of: date) -> None:
+    (_table(TABLE_SHADOW_NAV_DAILY).delete().eq("account_id", account_id).gt("as_of", as_of.isoformat()).execute())
 
 
 def _row_to_position(row: dict[str, Any]) -> ShadowPosition:

@@ -18,6 +18,7 @@ class _FakeTable:
         self.log = log
         self.existing = list(existing or [])
         self._pending_delete_code: str | None = None
+        self._pending_nav_prune = False
 
     def upsert(self, rows, on_conflict: str = ""):
         self.log.append((self.name, "upsert", rows))
@@ -30,11 +31,17 @@ class _FakeTable:
     def delete(self):
         self.log.append((self.name, "delete", None))
         self._pending_delete_code = None
+        self._pending_nav_prune = False
         return self
 
     def eq(self, column: str, value, **_k):
         if column == "code":
             self._pending_delete_code = str(value)
+        return self
+
+    def gt(self, column: str, _value, **_k):
+        if column == "as_of":
+            self._pending_nav_prune = True
         return self
 
     def insert(self, rows):
@@ -45,6 +52,7 @@ class _FakeTable:
         if self._pending_delete_code is not None:
             self.existing = [row for row in self.existing if str(row.get("code")) != self._pending_delete_code]
             self._pending_delete_code = None
+        self._pending_nav_prune = False
         return type("R", (), {"data": list(self.existing)})()
 
 
