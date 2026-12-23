@@ -29,7 +29,7 @@
     "playwright": "1.62.1",
     "sprintf-js": "file:vendor/sprintf-js",
     "typescript": "^5.9.3",
-    "vite": "^6.4.5"
+    "vite": "^6.4.6"
   },
   "build": {
     "appId": "com.youngcan.wyckoff",
