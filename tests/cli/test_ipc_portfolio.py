@@ -472,6 +472,35 @@ class TestIdentityMustBeAlignedBeforeWriting:
         assert excinfo.value.code == "identity_busy"
         assert "切换账号" in excinfo.value.message
 
+    def test_remote_inflight_read_refuses_after_desktop_login_swap(self, monkeypatch) -> None:
+        """遥控 in-flight 读/聊：换号后不得用 Bob 的会话继续 Alice 的手机请求。"""
+        from cli.ipc import methods as M
+        from cli.ipc.remote import bind_remote_request_user
+
+        s, _ = self._session("bob", "bob")
+        self._patched(monkeypatch, s, "bob")
+        monkeypatch.setattr("integrations.local_auth.load_session", lambda: {"user_id": "bob"})
+
+        with bind_remote_request_user("alice"):
+            with pytest.raises(M.MethodError) as excinfo:
+                M._synced_session()
+        assert excinfo.value.code == "identity_busy"
+        assert "切换账号" in excinfo.value.message
+
+    def test_remote_inflight_approve_refuses_after_desktop_login_swap(self, monkeypatch) -> None:
+        """遥控 in-flight 审批：换号后不得列出/批准 Bob 的待批资金操作。"""
+        from cli.ipc import methods as M
+        from cli.ipc.remote import bind_remote_request_user
+
+        monkeypatch.setattr("cli.auth.load_session", lambda: {"user_id": "bob"})
+        monkeypatch.setattr("integrations.local_auth.load_session", lambda: {"user_id": "bob"})
+
+        with bind_remote_request_user("alice"):
+            with pytest.raises(M.MethodError) as excinfo:
+                M._current_user_id()
+        assert excinfo.value.code == "identity_busy"
+        assert "切换账号" in excinfo.value.message
+
     def test_remote_inflight_write_allows_matching_host_user(self, monkeypatch) -> None:
         from cli.ipc import methods as M
         from cli.ipc.remote import bind_remote_request_user
@@ -482,3 +511,6 @@ class TestIdentityMustBeAlignedBeforeWriting:
 
         with bind_remote_request_user("alice"):
             assert M._write_session() is s
+            assert M._synced_session() is s
+            monkeypatch.setattr("cli.auth.load_session", lambda: {"user_id": "alice"})
+            assert M._current_user_id() == "alice"
