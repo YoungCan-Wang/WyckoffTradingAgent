@@ -40,10 +40,10 @@ def is_cn_portfolio_code(code: str) -> bool:
 
 
 def portfolio_lot_size(code: str) -> int:
-    """OMS 整手：A 股 100；港美 1。
+    """OMS 买/减仓整手：A 股 100；港美 1。
 
-    港美进 OMS 后若仍套用 A 股 100 股门槛，常见的 10/50 股美股仓会：
-    1) 跌破止损却不强制 EXIT；2) HOLD 的 is_holding=False 使止损落库被跳过。
+    持仓判定（是否还持有、能否强制止损）看 shares>0，不看整手。
+    整手只约束新开仓与 TRIM 的下单数量；A 股隔夜零股仍可整笔卖出。
     """
     text = str(code or "").strip().upper()
     if text.endswith((".HK", ".US")):

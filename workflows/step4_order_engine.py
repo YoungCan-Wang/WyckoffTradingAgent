@@ -184,7 +184,15 @@ class WyckoffOrderEngine:
         return portfolio_lot_size(code)
 
     def _is_holding_qty(self, shares: int, code: str) -> bool:
-        return int(shares) >= self._lot(code)
+        """Any residual share is a holding; lot size only governs buy/trim sizing.
+
+        A-share remainders after partial fills / corporate actions are often 1–99.
+        Requiring ``shares >= lot`` skipped forced stop exits and stop persistence
+        for those leftovers (港美 lot=1 hid the same bug). ``code`` is kept so
+        call sites stay stable; lot lookup is intentional no longer used here.
+        """
+        _ = code
+        return int(shares) > 0
 
     def _cny_rate(self, code: str) -> float:
         rate = float(self.cny_rates.get(portfolio_currency(code), 0.0) or 0.0)
@@ -690,12 +698,14 @@ class WyckoffOrderEngine:
         止损价的自动上移（ATR 跟踪止损/持仓止损继承）只在这里之前完成计算，
         若只是记录而不强制执行，一旦模型误判给出 HOLD，系统就没有最后一道
         防线。这里在 HOLD 分支收口，将其降级为强制卖出。
+
+        T+1 只能用 ``sellable_shares <= 0``：A 股可卖零股（1–99）合法，
+        不能用 ``< lot`` 把隔夜残余仓误判成当日冻结。
         """
-        lot = self._lot(ctx.dec.code)
         breached = ctx.effective_stop_loss and ctx.current_price <= ctx.effective_stop_loss
         if not (self._is_holding_qty(ctx.held_shares, ctx.dec.code) and breached):
             return self._hold_from_context(ctx)
-        if ctx.sellable_shares < lot:
+        if ctx.sellable_shares <= 0:
             return self._hold_from_context(
                 ctx,
                 ctx.audit_parts + ["stop_breach_blocked_by_t1"],
