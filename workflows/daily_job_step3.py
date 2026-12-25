@@ -250,12 +250,15 @@ def _step3_report_skipped_model_trial(report_text: str) -> bool:
 
 
 def _markdown_springboard_headings(report_text: str) -> list[str]:
+    from tools.report_parser import SPRINGBOARD_HEADING_TOKENS, is_exclusive_camp_heading
+
     heads: list[str] = []
     for raw in str(report_text or "").splitlines():
         line = raw.strip()
         if not line.startswith("#"):
             continue
-        if "处于起跳板" in line or "on the springboard" in line.lower():
+        # TOC titles that also name 逻辑破产/储备营地 are not authoritative springboard heads.
+        if is_exclusive_camp_heading(line, SPRINGBOARD_HEADING_TOKENS):
             heads.append(line)
     return heads
 

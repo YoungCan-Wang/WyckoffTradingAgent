@@ -237,10 +237,19 @@ def _repair_report_structure(
 def _has_required_sections(report: str) -> bool:
     # Must be Markdown headings: bold-only「**处于起跳板**」曾让校验通过、抽取拿不到
     # 代码，权威空池清空当日 is_ai_recommended。
+    # 单行 TOC「逻辑破产 / 储备营地 / 处于起跳板」也不算三节齐全——否则会跳过结构修复，
+    # 并把破产/营地代码吞进起跳板 AI 池。
+    from tools.report_parser import (
+        BUILDING_HEADING_TOKENS,
+        INVALIDATED_HEADING_TOKENS,
+        SPRINGBOARD_HEADING_TOKENS,
+        is_exclusive_camp_heading,
+    )
+
     headings = [line.strip() for line in str(report or "").splitlines() if line.strip().startswith("#")]
-    has_invalidated = any("逻辑破产" in h or "invalidated" in h.lower() for h in headings)
-    has_building = any("储备营地" in h or "building cause" in h.lower() for h in headings)
-    has_springboard = any("处于起跳板" in h or "on the springboard" in h.lower() for h in headings)
+    has_invalidated = any(is_exclusive_camp_heading(h, INVALIDATED_HEADING_TOKENS) for h in headings)
+    has_building = any(is_exclusive_camp_heading(h, BUILDING_HEADING_TOKENS) for h in headings)
+    has_springboard = any(is_exclusive_camp_heading(h, SPRINGBOARD_HEADING_TOKENS) for h in headings)
     return has_invalidated and has_building and has_springboard
 
 
