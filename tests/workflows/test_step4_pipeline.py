@@ -51,6 +51,20 @@ def test_step4_confirmation_accepts_explicit_confirmed_states(item):
     assert is_confirmed_step4_candidate(item)
 
 
+def test_step4_overheat_mainline_without_confirm_tag_is_not_buy_eligible():
+    """过热不追主线在没有确认 tag 时不得进入买单池。"""
+    item = {
+        "code": "000001",
+        "tag": "SOS（量价点火）",
+        "candidate_lane": "mainline",
+        "candidate_status": "过热不追",
+        "priority_score": 99,
+    }
+    selected, blocked = _step4_candidate_meta([item], [], "", regime="NEUTRAL")
+    assert selected == []
+    assert blocked == 1
+
+
 def test_step4_from_supabase_springboard_tracking_status_stays_buy_eligible():
     """step4_from_supabase 回读 recommendation_tracking 后仍须认起跳板为可买。
 

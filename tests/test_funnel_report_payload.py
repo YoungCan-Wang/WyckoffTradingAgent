@@ -88,6 +88,54 @@ def test_modern_symbol_rows_use_display_score_as_priority_score():
     assert rows[0]["layer3_quality_score"] == 0.82
 
 
+def test_modern_symbol_rows_do_not_stamp_observe_mainline_as_buy_confirm():
+    """观察/过热主线不得打「主线买点确认」，否则 Step4/影子会把未确认票当确认买单。
+
+    formal L4 与主线观察重叠时 candidate_status 故意不继承「主线观察」（#366），
+    若 tag 仍写确认，is_confirmed_step4_candidate 会仅凭 tag 放行。
+    """
+    from workflows.step4_pipeline import is_confirmed_step4_candidate
+
+    observe_ctx = _ctx(
+        mainline_candidate_set={"000001"},
+        mainline_tradeable_codes=[],
+        mainline_candidates=[{"code": "000001", "status": "主线观察", "theme": "测试"}],
+        candidate_entries=[
+            {
+                "code": "000001",
+                "lane": "sos",
+                "entry_type": "sos",
+                "signal_key": "sos",
+                "state": "formal_l4",
+                "score": 108.0,
+            }
+        ],
+        l2_channel_map={"000001": "SOS（量价点火）"},
+    )
+    observe_row = modern_symbol_rows(observe_ctx, _selection())[0]
+    assert not observe_row["tag"].startswith("主线买点确认")
+    assert observe_row.get("candidate_status") in (None, "")
+    assert not is_confirmed_step4_candidate(observe_row)
+
+    tradeable_ctx = _ctx(
+        mainline_candidate_set={"000001"},
+        mainline_tradeable_codes=["000001"],
+        mainline_candidates=[{"code": "000001", "status": "主线买点候选", "theme": "测试"}],
+        candidate_entries=[
+            {
+                "code": "000001",
+                "lane": "mainline",
+                "entry_type": "主线回踩",
+                "state": "Mainline",
+                "score": 80.0,
+            }
+        ],
+    )
+    tradeable_row = modern_symbol_rows(tradeable_ctx, _selection())[0]
+    assert tradeable_row["tag"].startswith("主线买点确认")
+    assert is_confirmed_step4_candidate(tradeable_row)
+
+
 def test_symbol_rows_mark_degraded_run_as_observe_only():
     metrics = {
         "layer3_score_map": {},

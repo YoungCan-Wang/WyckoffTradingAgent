@@ -105,7 +105,11 @@ def _with_run_readiness(row: dict[str, Any], ctx: Any) -> dict[str, Any]:
 
 
 def _source_tag(ctx: Any, code: str) -> str:
-    if code in getattr(ctx, "mainline_candidate_set", set()):
+    # Only tradeable mainline statuses may claim「主线买点确认」. The broader
+    # mainline_candidate_set also holds 主线观察 / 过热不追; stamping those as
+    # confirmed lets is_confirmed_step4_candidate treat same-day unconfirmed
+    # formal-L4 overlaps (and pure 过热不追 mainline rows) as Step4/shadow buys.
+    if code in (getattr(ctx, "mainline_tradeable_codes", None) or ()):
         return "主线买点确认"
     if code in ctx.strategic_l2_bypass_set:
         return source_label("strategic_l2_bypass")
