@@ -6,7 +6,7 @@ from datetime import date, datetime
 
 from core.concept_filters import is_user_facing_etf
 from core.market_trade_mode import resolve_market_trade_mode
-from core.shadow_ledger import SHADOW_ACCOUNT_ID, ShadowSession, book_nav, run_shadow_session
+from core.shadow_ledger import SHADOW_ACCOUNT_ID, ShadowBook, ShadowSession, book_nav, run_shadow_session
 from utils.env import env_bool
 from utils.feishu import send_feishu_notification
 from workflows.daily_job_common import log_line, stage_summary
@@ -86,7 +86,7 @@ def _run_shadow_session(
         book,
         load_planned(SHADOW_ACCOUNT_ID),
         _buy_candidates(symbols_info, step3_report_text, benchmark_context or {}),
-        step2_details.get("all_df_map") or {},
+        _bars_for_shadow(book, step2_details.get("all_df_map") or {}),
         as_of,
         # 跟 allow_ai_review 而非 allow_recommendation_write：影子账本是研究对照，
         # 「禁正式推荐」的水温（RISK_ON/NEUTRAL 等 execution_blocked 档）正是最需要攒
@@ -95,6 +95,24 @@ def _run_shadow_session(
         allow_new_buys=bool(mode.allow_ai_review),
         prev_equity=float(book_nav(book)["equity"]),
     )
+
+
+def _bars_for_shadow(book: ShadowBook, funnel_bars: dict) -> dict:
+    """漏斗 all_df_map 不含已持仓代码时补拉日线（如更名 ST 后被默认池剔除）。
+
+    缺线时 mark_to_market 会留着过期 last_mark，止损比较与 no_open 卖单都会冻住。
+    """
+    bars = dict(funnel_bars or {})
+    missing = [code for code, pos in book.positions.items() if pos.shares > 0 and code not in bars]
+    if not missing:
+        return bars
+    from workflows.holding_diagnosis_core import fetch_holding_daily_frame
+
+    for code in missing:
+        df = fetch_holding_daily_frame(code)
+        if df is not None and not getattr(df, "empty", False):
+            bars[code] = df
+    return bars
 
 
 def _persist_session(session: ShadowSession) -> None:

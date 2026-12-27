@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from datetime import date
 
+import pandas as pd
 import pytest
 
-from core.shadow_ledger import ShadowBook, ShadowSession
+from core.shadow_ledger import ShadowBook, ShadowPosition, ShadowSession
 from integrations import supabase_shadow
 from workflows import shadow_ledger_job as slj
 
@@ -68,6 +69,40 @@ def test_preview_still_skips_when_enabled(monkeypatch: pytest.MonkeyPatch) -> No
 
     assert "preview" in str(result)
     assert called == []
+
+
+def test_bars_for_shadow_backfills_held_codes_missing_from_funnel_map(monkeypatch: pytest.MonkeyPatch) -> None:
+    """ST 剔除等使持仓不在 all_df_map 时，须补拉日线，否则盯市/止损冻住。"""
+    held = ShadowBook(
+        positions={
+            "000001": ShadowPosition(code="000001", name="*ST平安", shares=100, last_mark=10.0, stop_loss=9.0),
+            "600000": ShadowPosition(code="600000", name="空仓", shares=0, last_mark=8.0),
+        }
+    )
+    funnel = {"600519": pd.DataFrame({"date": [date(2026, 12, 26)], "close": [100.0]})}
+    fetched: list[str] = []
+
+    def _fetch(code: str) -> pd.DataFrame | None:
+        fetched.append(code)
+        return pd.DataFrame({"date": [date(2026, 12, 26)], "open": [8.5], "close": [8.5]})
+
+    monkeypatch.setattr("workflows.holding_diagnosis_core.fetch_holding_daily_frame", _fetch)
+    out = slj._bars_for_shadow(held, funnel)
+    assert fetched == ["000001"]
+    assert "000001" in out and "600519" in out
+    assert "600000" not in out
+
+
+def test_bars_for_shadow_skips_fetch_when_funnel_already_has_code(monkeypatch: pytest.MonkeyPatch) -> None:
+    book = ShadowBook(positions={"000001": ShadowPosition(code="000001", shares=100)})
+    funnel = {"000001": pd.DataFrame({"date": [date(2026, 12, 26)], "close": [10.0]})}
+    monkeypatch.setattr(
+        "workflows.holding_diagnosis_core.fetch_holding_daily_frame",
+        lambda _code: (_ for _ in ()).throw(AssertionError("should not fetch")),
+    )
+    out = slj._bars_for_shadow(book, funnel)
+    assert out is not funnel
+    assert out["000001"] is funnel["000001"]
 
 
 def test_shadow_buy_candidates_use_the_execution_regime() -> None:

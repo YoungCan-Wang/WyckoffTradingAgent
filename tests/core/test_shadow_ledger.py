@@ -328,6 +328,33 @@ def test_plan_reason_appends_route_rule_only_when_labelled() -> None:
     assert _plan_reason({}) == "wyckoff_confirmed"
 
 
+def test_missing_held_bars_keep_stale_mark_and_skip_stop_plan() -> None:
+    """持仓日线整段缺失时不得用过期 last_mark 假装安全，也不得新开止损卖。
+
+    生产上更名 ST 后默认池会剔除该代码，漏斗 all_df_map 为空；会话层须另补行情。
+    """
+    t0, t1 = date(2026, 9, 20), date(2026, 9, 21)
+    book = ShadowBook(
+        cash=50_000.0,
+        positions={
+            "000001": ShadowPosition(
+                code="000001",
+                name="*ST平安",
+                shares=100,
+                sellable_shares=100,
+                avg_cost=10.0,
+                buy_dt=t0,
+                last_mark=10.0,
+                stop_loss=9.2,
+            )
+        },
+    )
+    session = run_shadow_session(book, [], [], {}, t1, account_id="USER_SHADOW:test", allow_new_buys=False)
+    assert session.book.positions["000001"].last_mark == 10.0
+    assert session.new_plans == []
+    assert session.nav["market_value"] == 1000.0
+
+
 def test_pending_no_open_stop_sell_blocks_same_code_repropose() -> None:
     """缺开盘价时止损卖单保持 planned，不得再叠同票卖单。"""
     t0, t1, t2 = date(2026, 9, 20), date(2026, 9, 21), date(2026, 9, 22)
