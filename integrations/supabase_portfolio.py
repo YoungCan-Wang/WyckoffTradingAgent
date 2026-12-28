@@ -13,7 +13,7 @@ import logging
 import os
 import re
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from supabase import Client
@@ -698,6 +698,41 @@ def _as_iso_trade_date(raw: str) -> str | None:
     return parsed.strftime("%Y-%m-%d") if parsed else None
 
 
+def _ticket_entry_stop(row: dict[str, Any]) -> float | None:
+    try:
+        stop = float(row["stop_loss"]) if row.get("stop_loss") is not None else None
+    except (TypeError, ValueError):
+        return None
+    if stop is None or stop <= 0:
+        return None
+    return stop
+
+
+def _approved_buy_ticket_pages(client: Client, portfolio_id: str):
+    """Paginate APPROVED PROBE/ATTACK tickets newest-first; never hard-cap a single page."""
+    offset = 0
+    while True:
+        batch = list(
+            client.table(TABLE_TRADE_ORDERS)
+            .select("code,action,status,stop_loss,trade_date,created_at,id")
+            .eq("portfolio_id", portfolio_id)
+            .eq("status", "APPROVED")
+            .in_("action", ["PROBE", "ATTACK"])
+            .order("trade_date", desc=True)
+            .order("id")
+            .range(offset, offset + _TRADE_ORDER_PAGE - 1)
+            .execute()
+            .data
+            or []
+        )
+        if not batch:
+            return
+        yield from batch
+        if len(batch) < _TRADE_ORDER_PAGE:
+            return
+        offset += _TRADE_ORDER_PAGE
+
+
 def _approved_entry_stop_loss(
     client: Client,
     portfolio_id: str,
@@ -708,6 +743,10 @@ def _approved_entry_stop_loss(
 
     Fill may land the morning after Step4 (ticket ``trade_date`` = T, fill date = T+1),
     so exact-date match is preferred but same-code tickets within a 5-day window count.
+
+    APPROVED buy tickets accumulate across days (fills do not clear status), so a
+    fixed ``limit(100)`` silently drops older same-code tickets once other symbols
+    flood the newest page — the holding is then opened with no stop.
     """
     from core.portfolio_symbol import normalize_portfolio_code
 
@@ -715,44 +754,32 @@ def _approved_entry_stop_loss(
     if not fill_iso:
         return None
     want = normalize_portfolio_code(code) or str(code).strip().upper()
+    fill_day = datetime.strptime(fill_iso, "%Y-%m-%d").date()
+    window_start = fill_day - timedelta(days=5)
+    recent: float | None = None
     try:
-        rows = (
-            client.table(TABLE_TRADE_ORDERS)
-            .select("code,action,status,stop_loss,trade_date,created_at")
-            .eq("portfolio_id", portfolio_id)
-            .eq("status", "APPROVED")
-            .in_("action", ["PROBE", "ATTACK"])
-            .order("trade_date", desc=True)
-            .limit(100)
-            .execute()
-            .data
-            or []
-        )
+        for row in _approved_buy_ticket_pages(client, portfolio_id):
+            ticket_iso = _as_iso_trade_date(str(row.get("trade_date") or ""))
+            if ticket_iso:
+                ticket_day = datetime.strptime(ticket_iso, "%Y-%m-%d").date()
+                if ticket_day < window_start:
+                    break
+            raw_code = str(row.get("code") or "").strip()
+            if (normalize_portfolio_code(raw_code) or raw_code.upper()) != want:
+                continue
+            stop = _ticket_entry_stop(row)
+            if stop is None:
+                continue
+            if ticket_iso == fill_iso:
+                return stop
+            if ticket_iso and recent is None:
+                ticket_day = datetime.strptime(ticket_iso, "%Y-%m-%d").date()
+                if ticket_day <= fill_day:
+                    recent = stop
     except Exception as exc:
         logger.warning("[supabase_portfolio] entry stop lookup failed: %s", exc)
         return None
-    fill_day = datetime.strptime(fill_iso, "%Y-%m-%d").date()
-    exact: float | None = None
-    recent: float | None = None
-    for row in rows:
-        raw_code = str(row.get("code") or "").strip()
-        if (normalize_portfolio_code(raw_code) or raw_code.upper()) != want:
-            continue
-        try:
-            stop = float(row["stop_loss"]) if row.get("stop_loss") is not None else None
-        except (TypeError, ValueError):
-            stop = None
-        if stop is None or stop <= 0:
-            continue
-        ticket_iso = _as_iso_trade_date(str(row.get("trade_date") or ""))
-        if ticket_iso == fill_iso:
-            exact = stop
-            break
-        if ticket_iso and recent is None:
-            ticket_day = datetime.strptime(ticket_iso, "%Y-%m-%d").date()
-            if 0 <= (fill_day - ticket_day).days <= 5:
-                recent = stop
-    return exact if exact is not None else recent
+    return recent
 
 
 def _seedable_entry_stop(client: Client, portfolio_id: str, fill: Fill) -> float | None:
