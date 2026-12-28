@@ -328,7 +328,7 @@ class TestDesktopOnlyMethods:
 
 class TestRemoteRequestIdentityPin:
     def test_handle_pins_disk_user_for_write_guard(self, monkeypatch):
-        """handler 入口钉住当时的登录账号，供换号后的 _write_session 对照。"""
+        """handler 入口钉住当时的登录账号，供换号后的读/写/审批对照。"""
         seen: list[str | None] = []
 
         def capture(_method, _params):

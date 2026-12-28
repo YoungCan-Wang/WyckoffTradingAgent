@@ -276,7 +276,7 @@ class RemoteBridge:
         from integrations.local_auth import load_session
 
         # 钉住请求开始时的登录账号。stop(wait=False) 不会打断已在跑的 handler；
-        # 若此时桌面换号，后续 _write_session 会读到新账号。用起始身份做对照。
+        # 若此时桌面换号，后续读/写/审批都会读到新账号。用起始身份做对照。
         host_user = str((load_session() or {}).get("user_id") or "")
         try:
             with bind_remote_request_user(host_user):
