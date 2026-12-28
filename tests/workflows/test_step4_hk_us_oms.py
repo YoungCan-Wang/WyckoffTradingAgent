@@ -305,3 +305,120 @@ def test_a_share_same_day_still_t1_frozen() -> None:
     assert tickets[0].status == "NO_TRADE"
     assert "T+1限制" in tickets[0].reason
     assert cash == 50000
+
+
+def _a_share_hold_decision(*, stop_loss: float) -> DecisionItem:
+    return DecisionItem(
+        code="000001",
+        name="平安银行",
+        action="HOLD",
+        entry_zone_min=None,
+        entry_zone_max=None,
+        stop_loss=stop_loss,
+        trim_ratio=None,
+        tape_condition="",
+        invalidate_condition="",
+        is_add_on=False,
+        reason="继续持有",
+        confidence=0.6,
+    )
+
+
+def test_a_share_odd_lot_stop_breach_forces_exit() -> None:
+    """回归：部分卖出后剩 50 股，跌破止损不得因 <100 整手而静默 HOLD。
+
+    触发：持有 150 → record_fill 卖 100 → 隔夜剩 50；次日价破止损、模型 HOLD。
+    """
+    engine = WyckoffOrderEngine(
+        total_equity=100000,
+        free_cash=50000,
+        position_map={
+            "000001": PositionItem(
+                code="000001",
+                name="平安银行",
+                cost=10.0,
+                buy_dt="2026-08-01",
+                shares=50,
+                stop_loss=9.0,
+            )
+        },
+        latest_price_map={"000001": 8.5},
+        market_regime="NEUTRAL",
+        trade_date="2026-08-12",
+    )
+
+    tickets, cash = engine.process([_a_share_hold_decision(stop_loss=9.0)])
+
+    ticket = tickets[0]
+    assert ticket.action == "EXIT"
+    assert ticket.status == "APPROVED"
+    assert ticket.shares == 50
+    assert ticket.is_holding is True
+    assert "forced_exit_stop_breach" in ticket.audit
+    assert "T+1" not in ticket.reason
+    expected = 50 * 8.5 * (1.0 - WyckoffOrderEngine.SLIPPAGE_BPS)
+    assert ticket.amount == pytest.approx(expected)
+    assert cash == pytest.approx(50000 + expected)
+
+
+def test_a_share_odd_lot_hold_stop_is_persistable() -> None:
+    """A 股零股 HOLD 必须 is_holding=True，否则 ATR/抬升止损写不进库。"""
+    engine = WyckoffOrderEngine(
+        total_equity=100000,
+        free_cash=50000,
+        position_map={
+            "000001": PositionItem(
+                code="000001",
+                name="平安银行",
+                cost=10.0,
+                buy_dt="2026-08-01",
+                shares=50,
+                stop_loss=9.0,
+            )
+        },
+        latest_price_map={"000001": 10.5},
+        atr_map={"000001": 0.3},
+        market_regime="NEUTRAL",
+        trade_date="2026-08-12",
+    )
+
+    tickets, _cash = engine.process([_a_share_hold_decision(stop_loss=9.0)])
+    ticket = tickets[0]
+
+    assert ticket.action == "HOLD"
+    assert ticket.status == "APPROVED"
+    assert ticket.is_holding is True
+    assert ticket.effective_stop_loss is not None
+    assert _should_persist_stop(ticket) is True
+
+
+def test_a_share_odd_lot_same_day_still_t1_frozen() -> None:
+    """零股修复不得放宽 T+1：当日买入的 50 股破位仍只能顺延。"""
+    engine = WyckoffOrderEngine(
+        total_equity=100000,
+        free_cash=50000,
+        position_map={
+            "000001": PositionItem(
+                code="000001",
+                name="平安银行",
+                cost=10.0,
+                buy_dt="2026-08-12",
+                shares=50,
+                stop_loss=9.0,
+            )
+        },
+        latest_price_map={"000001": 8.5},
+        market_regime="NEUTRAL",
+        trade_date="2026-08-12",
+    )
+
+    tickets, cash = engine.process([_a_share_hold_decision(stop_loss=9.0)])
+
+    ticket = tickets[0]
+    assert ticket.action == "HOLD"
+    assert ticket.status == "APPROVED"
+    assert ticket.shares == 0
+    assert ticket.is_holding is True
+    assert "stop_breach_blocked_by_t1" in ticket.audit
+    assert "T+1" in ticket.reason
+    assert cash == 50000
