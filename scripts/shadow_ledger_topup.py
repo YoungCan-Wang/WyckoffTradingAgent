@@ -17,7 +17,11 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="影子账户幂等现金充值（同步增加 cash 与 initial_capital）")
     parser.add_argument("--amount", type=float, required=True, help="充值金额（元），例如 400000")
     parser.add_argument("--deposit-id", required=True, help="幂等充值单号，相同单号重复执行不会二次入账")
-    parser.add_argument("--as-of", default="", help="记账日期 YYYY-MM-DD，默认取北京时间今日")
+    parser.add_argument(
+        "--as-of",
+        default="",
+        help="操作日 YYYY-MM-DD，默认北京时间今日；净值行落到该日及之前最近一个 A 股交易日",
+    )
     parser.add_argument("--account-id", default=SHADOW_ACCOUNT_ID, help="目标 USER_SHADOW 账户 ID")
     return parser.parse_args()
 
