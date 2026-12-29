@@ -82,11 +82,25 @@ test('useIpc 结果跨挂载缓存', () => {
     '缓存要在 useState 惰性初始化里读，不能等 effect —— 否则先渲染一帧 loading')
 })
 
+test('useIpc 换账号必须清 state 并重拉', () => {
+  // clearIpcCache 只挡「下次进页面」；已挂载的确认记录/跟踪/日程仍握着上一人的 React state。
+  const h = CODE('lib/useIpc.ts')
+  assert.match(h, /wyckoff:account-changed/,
+    'useIpc 必须监听换账号 —— 否则已打开页继续展示上一用户的 approve_records 等')
+  assert.match(h, /setNonce/, '换账号后必须 bump nonce 触发重拉')
+  assert.match(h, /ipcCacheGeneration/,
+    '进行中的旧请求要用 generation 挡住写回，避免 clear 后又被污染')
+  assert.match(h, /writeIpcCache\(ck, res, gen\)/,
+    '写缓存必须带上发起时的 generation')
+})
+
 test('空结果也算有效缓存', () => {
   // 用「取出来是不是 undefined」判断命中的话，成功但无数据的 null 会被当成未命中，
   // 于是每次进页面都重拉一个注定为空的请求。
   const c = CODE('lib/ipcCache.ts')
   assert.match(c, /store\.has\(key\)/, '用 has() 判断命中，不是看值是否为空')
+  assert.match(c, /generation \+= 1/,
+    'clearIpcCache 必须递增 generation，供进行中请求判定写回是否过期')
 })
 
 test('归因正文缓存在模块级，不在组件 state', () => {

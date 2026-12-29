@@ -9,7 +9,7 @@
  */
 import { useCallback, useEffect, useState } from 'react'
 import { collect } from './ipc'
-import { cacheKey, readIpcCache, writeIpcCache } from './ipcCache'
+import { cacheKey, ipcCacheGeneration, readIpcCache, writeIpcCache } from './ipcCache'
 import type { PyEvent } from '../types'
 
 export interface IpcState<T> {
@@ -40,8 +40,20 @@ export function useIpc<T = PyEvent> (method: string, params?: Record<string, unk
   const [nonce, setNonce] = useState(0)
   const reload = useCallback(() => setNonce((n) => n + 1), [])
 
+  // 换账号时 App 会 clearIpcCache，但已挂载页仍握着上一个人的 React state。
+  // 必须主动清 state 并 bump nonce，否则确认记录/跟踪/日程会继续展示旧账号。
+  useEffect(() => {
+    const onAccountChanged = () => {
+      setState({ data: null, loading: true, failed: false })
+      setNonce((n) => n + 1)
+    }
+    window.addEventListener('wyckoff:account-changed', onAccountChanged)
+    return () => window.removeEventListener('wyckoff:account-changed', onAccountChanged)
+  }, [])
+
   useEffect(() => {
     let alive = true
+    const gen = ipcCacheGeneration()
     // nonce > 0 表示是显式 reload：那时绕过缓存,用户就是要新数据。
     if (nonce === 0) {
       const cached = readIpcCache(ck)
@@ -53,14 +65,13 @@ export function useIpc<T = PyEvent> (method: string, params?: Record<string, unk
     setState({ data: null, loading: true, failed: false })
     collect(method, params)
       .then((res) => {
-        // 缓存写在 alive 判断**之前**：请求已经完成了,结果是有效的。
-        // 放在后面的话,「切走→请求返回→切回」会丢掉这次结果又重拉一遍。
-        if (res !== null) writeIpcCache(ck, res)
-        if (!alive) return
+        // 只在 generation 未变时写缓存：账号切换后旧请求不得把上一用户结果写回。
+        if (res !== null) writeIpcCache(ck, res, gen)
+        if (!alive || gen !== ipcCacheGeneration()) return
         setState({ data: res as T | null, loading: false, failed: res === null })
       })
       .catch(() => {
-        if (!alive) return
+        if (!alive || gen !== ipcCacheGeneration()) return
         setState({ data: null, loading: false, failed: true })
       })
     // 组件已卸载就别再 setState —— 页面切换比请求返回快时会警告。

@@ -28,8 +28,19 @@ import type { PyEvent } from '../types'
 /** key 是 `method + 序列化后的 params`。 */
 const store = new Map<string, PyEvent | null>()
 
+/**
+ * 账号切换时 clearIpcCache 会递增。进行中的旧请求带着切换前的 generation
+ * 回来时不得写回缓存，否则会把上一个人的 approve_records / tracking 等
+ * 重新塞进已被清空的 store。
+ */
+let generation = 0
+
 export function cacheKey (method: string, params?: Record<string, unknown>): string {
   return `${method}:${JSON.stringify(params ?? {})}`
+}
+
+export function ipcCacheGeneration (): number {
+  return generation
 }
 
 export function readIpcCache (key: string): { hit: boolean; value: PyEvent | null } {
@@ -38,7 +49,8 @@ export function readIpcCache (key: string): { hit: boolean; value: PyEvent | nul
   return store.has(key) ? { hit: true, value: store.get(key) ?? null } : { hit: false, value: null }
 }
 
-export function writeIpcCache (key: string, value: PyEvent | null): void {
+export function writeIpcCache (key: string, value: PyEvent | null, expectedGeneration?: number): void {
+  if (expectedGeneration !== undefined && expectedGeneration !== generation) return
   store.set(key, value)
 }
 
@@ -53,4 +65,5 @@ export function invalidateIpcCache (method: string): void {
 /** 全清。账号切换时用 —— 那一刻拿不到「之前是谁」,逐个清不可靠。 */
 export function clearIpcCache (): void {
   store.clear()
+  generation += 1
 }
