@@ -49,6 +49,19 @@ test('换账号时对话状态必须清空', () => {
   assert.match(handler, /artifactsApi\.reset\(\)/, '必须清产物 —— 上一个人的报告不能留着')
 })
 
+test('换账号时报告库必须重建', () => {
+  // ReportsHost 原先 useEffect([], []) 只建一次；停在报告页换号会留下上一人的
+  // 列表与已渲染正文（常含持仓诊断）。
+  const pane = readFileSync(R('components', 'PagePane.tsx'), 'utf8')
+  const host = pane.slice(pane.indexOf('function ReportsHost'))
+  assert.match(host, /wyckoff:account-changed/,
+    'ReportsHost 必须监听换账号事件')
+  assert.match(host, /accountEpoch/,
+    '换账号后要用 epoch/依赖重建 viewer，不能只建一次')
+  assert.match(host, /\[accountEpoch\]/,
+    'buildReportPage effect 必须依赖 accountEpoch')
+})
+
 test('产物有独立的 reset，且与 beginTurn 区分', () => {
   // beginTurn 只重置「本轮」标记，产物列表照留（同一个人的上一轮该看得到）。
   // 换账号要连列表一起清，所以需要单独的 reset。

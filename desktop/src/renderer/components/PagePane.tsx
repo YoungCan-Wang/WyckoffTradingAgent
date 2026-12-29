@@ -5,7 +5,7 @@
  * 报告库仍由命令式的 artifact viewer 渲染（sandbox iframe 是安全边界，
  * 不该由 React 接管），所以它走一个挂载点。
  */
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { RecordsPage } from './RecordsPage'
 import { SchedulesPage } from './SchedulesPage'
 import { PortfolioPage } from './PortfolioPage'
@@ -60,12 +60,25 @@ export function PagePane ({ view }: { view: string }) {
  */
 function ReportsHost () {
   const host = useRef<HTMLDivElement>(null)
+  // 换账号后必须重建 viewer：报告列表/正文常含持仓诊断，留着就是跨账号泄漏。
+  const [accountEpoch, setAccountEpoch] = useState(0)
+
+  useEffect(() => {
+    const onAccountChanged = () => setAccountEpoch((n) => n + 1)
+    window.addEventListener('wyckoff:account-changed', onAccountChanged)
+    return () => window.removeEventListener('wyckoff:account-changed', onAccountChanged)
+  }, [])
 
   useEffect(() => {
     const node = host.current
     if (!node) return
     let dispose: (() => void) | undefined
     let alive = true
+    node.replaceChildren()
+    const loading = document.createElement('p')
+    loading.className = 'empty'
+    loading.textContent = t('tab.loading')
+    node.appendChild(loading)
     void (async () => {
       const built = await window.WyckoffShell?.buildReportPage?.()
       if (!alive || !built || !node) {
@@ -79,7 +92,7 @@ function ReportsHost () {
       alive = false
       if (dispose) dispose()
     }
-  }, [])
+  }, [accountEpoch])
 
   return <div className="report-page" ref={host}><p className="empty">{t('tab.loading')}</p></div>
 }
