@@ -925,7 +925,7 @@ MCP server 走 ToolSurface，没有确认弹窗也没有待批队列。`tools/wr
 | **形态复盘重定价** (`recommendation_tracking_reprice.yml`) | 周一-周五 23:00 | Cloudflare Worker 准点派发 `workflow_dispatch`，同步 A 股、港股收盘价并计算收益；美股由美股漏斗收盘后续步处理 |
 | **信号反馈闭环** (`signal_feedback.yml`) | 周一-周五 23:30 | Cloudflare Worker 准点派发 `workflow_dispatch`（按派发日 UTC 星期传入 `run_weekly_reflection`），只结算缺失/`pending` outcomes；周五（及手动默认）续跑策略归因报告与策略反思 Shadow |
 | **美股漏斗筛选 + 推荐表现** (`wyckoff_funnel_us.yml`) | 周二-周六 05:35 | Cloudflare Worker 准点派发 `workflow_dispatch`，`market_funnel_job.py --market us` 后续跑 `us_recommendation_performance_job.py` |
-| **数据库维护** (`db_maintenance.yml`) | 每周六 06:20 | 清理过期行情、订单、信号、市场信号等滑动窗口数据；手动触发传入 `shadow_topup_amount` / `shadow_topup_id` 时仅执行影子账户幂等现金充值（同步累加 `cash` 与 `initial_capital` 并按基金份额法平滑净值曲线） |
+| **数据库维护** (`db_maintenance.yml`) | 每周六 06:20 | 清理过期行情、订单、信号、市场信号等滑动窗口数据；手动触发传入 `shadow_topup_amount` / `shadow_topup_id` 时仅执行影子账户幂等现金充值（同步累加 `cash` 与 `initial_capital`；基金份额法在同日覆盖净值行时按「入金前净值」发份额，避免把当日浮盈稀释进单位净值） |
 | **港美股票池刷新** (`hk_us_universe_refresh.yml`) | 每周日 21:30 | 拉取 Tushare 港股上市名单和 Nasdaq Trader 美股正股目录。脚本成功且名单有差异时直接提交 `main`；名单过短拒绝覆盖或无差异则跳过，不开分支、不开 PR。周日 21:30（cron `30 13 * * 0`）是为了避开工作日港美漏斗，不表示它排在其他任务之后 |
 | **回测网格** (`backtest_grid.yml`) | 手动触发 | 多周期 × 多交易风格回放，同时输出参数邻域稳定性与按时间前推的 walk-forward 样本外验证 |
 | **策略消融** (`backtest_grid.yml: strategy_compare` / `live_ablation`) | 手动显式开启 | A/M/P 五窗口结论已稳定为不晋级，默认网格不再重复消耗五个全市场任务；仅在 `run_strategy_compare=true` 时复现历史证据（`amp` 分片 A/M/P 共享台账、`calib` 分片 I 独算）。按需对照 `live` 基线的独立台账消融（如 `live,I`）通过 `live_ablation_variants` 触发 `live_ablation` 分片（单数 `--strategy-variant` 独立计算；加 `only:` 前缀可跳过 `grid` 与基线矩阵仅跑消融）；`notify` 将 `backtest-strategy-*` 单独下载至 `strategy_artifacts/` 隔离汇总，避免混入 `artifacts/` 或被参数格与 `ignored_dirs` 互相干扰 |
@@ -1330,7 +1330,9 @@ Web `/shadow` 只读 `USER_SHADOW:*` 纸面账，且与其它业务页一样走 
 登录后 `GET /api/shadow-ledger` 用服务端角色查 `shadow_*`，按 `planet_members` 裁剪 payload。
 非会员只返回橱窗字段（净值曲线、区间净收益、最大回撤、粗胜率、开仓只数、板块标签），不含代码/
 名称/价格/数量/止损；有效会员才返回日净值、事件流水、仍开仓净收益（公式与飞书卡一致：
-`shares*last_mark - shares*avg_cost`）和 `closedTrades`（只读 `payload.round_trip`，前后端不再各自配对）。预发 Pages 没有 service-role、生产 Worker 尚未挂路由时，
+`shares*last_mark - shares*avg_cost`）和 `closedTrades`（只读 `payload.round_trip`，前后端不再各自配对）。
+单位净值按基金份额法重建：资本流入按「当日入金前净值」发份额（API `buildUnitNavSeries` 与
+`shadow_ledger_payload` RPC 同口径），避免同日充值覆盖已含浮盈的净值行后把收益稀释掉。预发 Pages 没有 service-role、生产 Worker 尚未挂路由时，
 已登录前端回退调用 `shadow_ledger_payload` RPC（须登录；非会员橱窗，会员详账）。不写实盘表，也不读雷达库。
 
 Web `/portfolio` 的数据库模式仅对星球会员开放。浏览器把 Supabase JWT 发送给 `/api/portfolio`，API

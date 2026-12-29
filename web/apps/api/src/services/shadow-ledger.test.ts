@@ -182,6 +182,44 @@ describe('shadow ledger metrics', () => {
     expect(payload.showcase.maxDrawdownPct).toBeCloseTo(0, 5)
   })
 
+  it('does not dilute unit NAV when a same-day top-up overwrites a marked NAV row', () => {
+    const beforeTopup: ShadowSnapshot = {
+      account: {
+        account_id: SHADOW_ACCOUNT_ID,
+        initial_capital: 100000,
+        equity: 110000,
+        as_of: '2026-12-02',
+      },
+      navDaily: [
+        { as_of: '2026-12-01', cash: 100000, market_value: 0, equity: 100000, pnl_day: 0, pnl_total: 0 },
+        { as_of: '2026-12-02', cash: 40000, market_value: 70000, equity: 110000, pnl_day: 10000, pnl_total: 10000 },
+      ],
+      positions: [],
+      events: [],
+    }
+    const afterTopup: ShadowSnapshot = {
+      ...beforeTopup,
+      account: { ...beforeTopup.account, initial_capital: 200000, equity: 210000 },
+      navDaily: [
+        beforeTopup.navDaily[0],
+        {
+          as_of: '2026-12-02',
+          cash: 140000,
+          market_value: 70000,
+          equity: 210000,
+          pnl_day: 10000,
+          pnl_total: 10000,
+        },
+      ],
+      events: [{ as_of: '2026-12-02', code: 'CASH', name: '现金充值', event_type: 'deposit', price: 100000, qty: 1 }],
+    }
+    const before = buildShadowLedgerPayload(beforeTopup, 'showcase')
+    const after = buildShadowLedgerPayload(afterTopup, 'showcase')
+    expect(before.showcase.navCurve[1]?.nav).toBeCloseTo(1.1, 6)
+    expect(after.showcase.navCurve[1]?.nav).toBeCloseTo(1.1, 6)
+    expect(after.showcase.periodPnlPct).toBeCloseTo(10, 3)
+  })
+
   it('omits crude win rate when there is no closed sell', () => {
     expect(crudeWinRate(snapshot.events)).toEqual({ pct: null, note: '平仓样本不足，未计算粗胜率' })
     const withRoundTrip = [
