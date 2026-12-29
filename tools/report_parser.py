@@ -53,6 +53,25 @@ def extract_invalidated_codes(
     return codes
 
 
+def extract_rag_vetoed_codes(
+    report: str,
+    allowed_codes: list[str] | set[str] | tuple[str, ...],
+) -> list[str]:
+    """Parse deterministic RAG hard-veto codes from Step3 report text.
+
+    Unlike LLM「逻辑破产」, RAG 防雷 is a program hard gate: hit codes must not
+    reach Step4 / shadow buys even when ``STEP4_AI_CANDIDATE_POLICY=shadow``.
+    """
+    allowed_set = {str(code).strip() for code in allowed_codes if re.fullmatch(r"\d{6}", str(code).strip())}
+    if not allowed_set:
+        return []
+    return _extract_markdown_section_codes(
+        report,
+        allowed_set,
+        start_tokens=("RAG 防雷剔除", "RAG 防雷已剔除"),
+    )
+
+
 def extract_step3_verdicts(
     report: str,
     allowed_codes: list[str] | set[str] | tuple[str, ...],

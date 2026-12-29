@@ -108,9 +108,12 @@ def send_step3_final_report(
         prose=content,
         selected_count=len(selected_codes),
     )
+    # Downstream Step4/shadow only see this return value (not Feishu content). Keep
+    # the RAG hard-veto list on the report so buy admission can enforce it.
+    report_for_downstream = _report_with_rag_veto_section(llm_result.report, rag_veto_lines)
     if options.notify and not notify_step3_channels(options, _step3_title(benchmark_context), content):
         print("[step3] 飞书推送失败")
-        return (False, "feishu_failed", llm_result.report)
+        return (False, "feishu_failed", report_for_downstream)
     _maybe_send_compliance_brief(
         options=options,
         benchmark_context=benchmark_context,
@@ -119,7 +122,16 @@ def send_step3_final_report(
         code_name=code_name,
     )
     report_progress("研报完成", "", 1.0)
-    return (True, "ok", llm_result.report)
+    return (True, "ok", report_for_downstream)
+
+
+def _report_with_rag_veto_section(report: str, rag_veto_lines: list[str]) -> str:
+    if not rag_veto_lines:
+        return report
+    text = str(report or "")
+    if "RAG 防雷剔除清单" in text or "RAG 防雷已剔除" in text:
+        return text
+    return text + "\n\n## 🛑 RAG 防雷剔除清单\n" + "\n".join(rag_veto_lines)
 
 
 def _empty_step3_report(rag_veto_preview: str, rag_veto_lines: list[str], *, input_count: int) -> str:

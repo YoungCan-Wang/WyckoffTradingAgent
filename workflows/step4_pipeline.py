@@ -10,7 +10,7 @@ from zoneinfo import ZoneInfo
 from core.a_share_entry_research import AShareEntryResearchPolicy, confirmed_signal_allowed, normalized_signal_type
 from integrations.fetch_a_share_csv import resolve_trading_window
 from integrations.supabase_portfolio import load_portfolio_state
-from tools.report_parser import extract_invalidated_codes
+from tools.report_parser import extract_invalidated_codes, extract_rag_vetoed_codes
 from utils.env import env_bool
 from utils.trading_clock import resolve_end_calendar_day
 from workflows.step4_market import resolve_step4_gate_regime
@@ -143,13 +143,19 @@ def step4_ai_candidate_policy() -> str:
     从已通过规则护栏的候选里否决标的。
 
     2026-08-08 起默认从 ``veto_only`` 改为 ``shadow``：LLM 输出受模型选型漂移与
-    采样随机性影响，无法回测复现；且 recommendation_tracking 42 天内
-    is_ai_recommended 仅 4 条、rag_vetoed 全为 0，说明该拦截既极少生效也未留下
-    可评估记录。规则护栏（confirmed）始终是真正的硬门槛，关闭否决权不放开任何
-    风险闸门。待否决记录落库并积累样本后再决定是否恢复或彻底移除。
+    采样随机性影响，无法回测复现。规则护栏（confirmed）与确定性 RAG 防雷始终是
+    硬门槛；关闭 LLM 否决权不放开这两道闸门。待 LLM 否决记录落库并积累样本后
+    再决定是否恢复或彻底移除。
     """
     policy = os.getenv("STEP4_AI_CANDIDATE_POLICY", "shadow").strip().lower()
     return policy if policy in _AI_CANDIDATE_POLICIES else "shadow"
+
+
+def _item_rag_vetoed(item: dict) -> bool:
+    value = item.get("rag_vetoed")
+    if value is None or value == "":
+        return False
+    return not _is_false_like(value)
 
 
 def _is_false_like(value: object) -> bool:
@@ -236,6 +242,13 @@ def _step4_candidate_meta(
         items.append(item)
     require_confirmed = env_bool("STEP4_REQUIRE_CONFIRMED_BUY_CANDIDATE", True)
     eligible = [item for item in items if _rule_eligible_step4_candidate(item, regime)] if require_confirmed else items
+    eligible = [item for item in eligible if not _item_rag_vetoed(item)]
+    # RAG 防雷是确定性硬闸门，与 STEP4_AI_CANDIDATE_POLICY 无关；研报剔除清单
+    # 必须挡掉 Step4 / 影子账本买单（否则一票否决只影响 LLM 输入、交易侧仍买入）。
+    item_codes = [str(item.get("code", "")).strip() for item in items]
+    rag_vetoed = set(extract_rag_vetoed_codes(step3_report_text, item_codes))
+    if rag_vetoed:
+        eligible = [item for item in eligible if str(item.get("code", "")).strip() not in rag_vetoed]
     policy = step4_ai_candidate_policy()
     selected = eligible
     if policy == "veto_only":
