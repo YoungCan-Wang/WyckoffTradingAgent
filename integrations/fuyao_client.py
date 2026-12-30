@@ -19,6 +19,9 @@ logger = logging.getLogger(__name__)
 
 _SHANGHAI = ZoneInfo("Asia/Shanghai")
 FUYAO_DEFAULT_BASE_URL = "https://fuyao.aicubes.cn"
+_TIMELINE_PAGE_SIZE = 30
+# Official cursor docs: replay data.offset until has_more=false; cap pages for rate limits.
+_TIMELINE_MAX_PAGES = 10
 
 
 @dataclass(frozen=True)
@@ -106,20 +109,72 @@ def fetch_fuyao_stock_timeline_news(
     thscode = normalize_cn_symbol(code)
     if not thscode or "." not in thscode:
         return []
-    data = fuyao_get(
-        "/api/news/stock/timeline-list",
-        params={"thscode": thscode, "offset": "first", "size": 30},
-        api_key=api_key,
-    )
-    if not data:
-        return []
     anchor_end = (
         datetime.combine(as_of_day, time(23, 59, 59, 999000), tzinfo=_SHANGHAI)
         if as_of_day is not None
         else datetime.now(_SHANGHAI)
     )
     cutoff_dt = anchor_end - timedelta(days=max(int(lookback_days), 1))
-    return _parse_timeline_items(data.get("items") or [], cutoff_dt, anchor_end, strict_ts=as_of_day is not None)
+    raw_items = _fetch_timeline_pages(thscode, cutoff_dt=cutoff_dt, anchor_end=anchor_end, api_key=api_key)
+    return _parse_timeline_items(raw_items, cutoff_dt, anchor_end, strict_ts=as_of_day is not None)
+
+
+def _timeline_item_dedupe_key(row: dict[str, Any]) -> str:
+    return (
+        str(row.get("id") or "").strip()
+        or str(row.get("jump_url") or "").strip()
+        or str(row.get("title") or "").strip()
+    )
+
+
+def _fetch_timeline_pages(
+    thscode: str,
+    *,
+    cutoff_dt: datetime,
+    anchor_end: datetime,
+    api_key: str | None,
+) -> list[Any]:
+    """Follow official cursor pagination; stop past lookback or when has_more is false."""
+    offset = "first"
+    collected: list[Any] = []
+    seen: set[str] = set()
+    for _ in range(_TIMELINE_MAX_PAGES):
+        data = fuyao_get(
+            "/api/news/stock/timeline-list",
+            params={"thscode": thscode, "offset": offset, "size": _TIMELINE_PAGE_SIZE},
+            api_key=api_key,
+        )
+        if not data:
+            break
+        items = data.get("items") or []
+        if not isinstance(items, list) or not items:
+            break
+        page_in_window = False
+        page_has_dated = False
+        for row in items:
+            if not isinstance(row, dict):
+                continue
+            key = _timeline_item_dedupe_key(row)
+            if key and key in seen:
+                continue
+            if key:
+                seen.add(key)
+            pub_dt = _ms_to_shanghai(row.get("publish_time_ms"))
+            if pub_dt is not None:
+                page_has_dated = True
+                if pub_dt < cutoff_dt or pub_dt > anchor_end:
+                    continue
+                page_in_window = True
+            collected.append(row)
+        if page_has_dated and not page_in_window:
+            break
+        if not data.get("has_more"):
+            break
+        next_offset = str(data.get("offset") or "").strip()
+        if not next_offset or next_offset == offset:
+            break
+        offset = next_offset
+    return collected
 
 
 def _parse_timeline_items(
