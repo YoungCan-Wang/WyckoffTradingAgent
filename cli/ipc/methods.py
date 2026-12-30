@@ -1578,6 +1578,14 @@ def chat_load(params: dict[str, Any]) -> Iterator[Event]:
         raise MethodError("not_found", "会话不存在")
 
     session = _synced_session(session_id)
+    # IPC 有并行 worker：chat_load 读完日志后、返回前，另一个请求可能已经
+    # auth_login 换了磁盘身份。_synced_session 会跟到新账号，但 rows 仍是旧
+    # 账号的全文 —— 若不拦，前端会把上一人持仓/止损对话画给新人。
+    if _current_user_id() != user_id:
+        raise MethodError(
+            "identity_busy",
+            "账号正在切换，这次会话加载没有执行。请用当前登录账号重试。",
+        )
     turns = [
         {"role": str(r.get("role") or ""), "content": str(r.get("content") or ""), "at": str(r.get("created_at") or "")}
         for r in rows

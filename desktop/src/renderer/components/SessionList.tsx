@@ -7,7 +7,7 @@
  * 没有虚拟滚动：项目里没这个依赖，既有做法是服务端限量（TrackingPage limit=200）
  * 加客户端筛。会话按 60 条取，够用很久。
  */
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { collect } from '../lib/ipc'
 import { filterSessions, nextAfterRemoval, sortSessions, type Session } from '../lib/sessions'
 import SessionRow from './SessionRow'
@@ -25,9 +25,13 @@ export default function SessionList ({ activeId, onSwitch, onNeedNew, reloadKey,
   const [rows, setRows] = useState<Session[]>([])
   const [query, setQuery] = useState('')
   const [loading, setLoading] = useState(true)
+  // 作废换账号前发出的 list：否则旧账号的标题/首句会在清屏后重新写回侧栏。
+  const loadGen = useRef(0)
 
   const load = useCallback(async () => {
+    const gen = ++loadGen.current
     const res = await collect('chat_sessions', { limit: 60 })
+    if (gen !== loadGen.current) return
     setLoading(false)
     if (!res) return
     setRows(((res.sessions as Session[]) || []))
@@ -36,6 +40,18 @@ export default function SessionList ({ activeId, onSwitch, onNeedNew, reloadKey,
   // reloadKey 变化时重拉：上层在每轮对话结束后 +1，好让新会话和更新过的
   // 时间戳出现在列表里。
   useEffect(() => { void load() }, [load, reloadKey])
+
+  useEffect(() => {
+    const onAccountChanged = () => {
+      loadGen.current += 1
+      setRows([])
+      setQuery('')
+      setLoading(true)
+      void load()
+    }
+    window.addEventListener('wyckoff:account-changed', onAccountChanged)
+    return () => window.removeEventListener('wyckoff:account-changed', onAccountChanged)
+  }, [load])
 
   useEffect(() => { window.WyckoffIcons?.render?.() }, [rows, query])
 

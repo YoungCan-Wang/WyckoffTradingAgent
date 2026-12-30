@@ -47,6 +47,19 @@ test('换账号时对话状态必须清空', () => {
   assert.match(handler, /setSessionId\(''\)/, '必须清 sessionId —— 它是泄漏的触发点')
   assert.match(handler, /setTurns\(\[\]\)/, '必须清 turns')
   assert.match(handler, /artifactsApi\.reset\(\)/, '必须清产物 —— 上一个人的报告不能留着')
+  assert.match(handler, /accountEpoch\.current \+= 1/,
+    '必须推进 accountEpoch —— 否则 in-flight loadSession/send 会在清屏后把旧账号全文画回来')
+})
+
+test('loadSession/send/reset 必须在换账号后丢弃过期结果', () => {
+  const c = readFileSync(R('lib', 'useChat.ts'), 'utf8')
+  assert.match(c, /const accountEpoch = useRef\(0\)/)
+  // 三个 await 路径都要比对世代，缺一个就仍能把旧账号内容写进新界面。
+  const guards = c.match(/epoch !== accountEpoch\.current/g) || []
+  assert.equal(guards.length, 3, `send/reset/loadSession 各需一次世代校验，实际 ${guards.length}`)
+  assert.match(c, /const send = useCallback[\s\S]*?epoch !== accountEpoch\.current/)
+  assert.match(c, /const reset = useCallback[\s\S]*?epoch !== accountEpoch\.current/)
+  assert.match(c, /const loadSession = useCallback[\s\S]*?epoch !== accountEpoch\.current/)
 })
 
 test('产物有独立的 reset，且与 beginTurn 区分', () => {

@@ -148,6 +148,23 @@ def test_load_rejects_another_account_the_same_way_as_missing(db, session):
     assert err2.value.code == "not_found"
 
 
+def test_load_rejects_when_identity_flips_after_reading_logs(db, session, monkeypatch):
+    """并行 auth_login 换号后，不得把旧账号已读出的全文继续返回。"""
+    _seed(db, "s1", "我的持仓成本1800止损怎么设", user_id="alice")
+    calls = {"n": 0}
+
+    def flipping_uid() -> str:
+        calls["n"] += 1
+        # 第一次采样读 alice 的日志；_synced_session 之后再读时已是 bob。
+        return "alice" if calls["n"] == 1 else "bob"
+
+    monkeypatch.setattr(methods, "_current_user_id", flipping_uid)
+    with pytest.raises(methods.MethodError) as err:
+        list(methods.dispatch("chat_load", {"session_id": "s1"}))
+    assert err.value.code == "identity_busy"
+    assert calls["n"] >= 2
+
+
 def test_delete_removes_and_provides_a_landing_session(db, session):
     """删掉当前会话后必须有落脚处，否则下一轮会写进一个刚被删掉的 id。"""
     _seed(db, "s1", "要删的")
