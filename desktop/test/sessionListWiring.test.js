@@ -125,6 +125,23 @@ test('App 持有会话状态，不是列表自己管', () => {
   assert.match(APP, /onSwitch=\{switchSession\}/)
 })
 
+test('换账号时 App 清空活动会话并刷新侧栏', () => {
+  // 只靠 useChat 清 turns 不够：侧栏仍挂着上一人标题，activeSession 仍指向
+  // 旧 id，in-flight loadSession 成功时还会把高亮设回去。
+  const block = APP.slice(APP.indexOf('lastUser.current !== null'), APP.indexOf('lastUser.current = uid'))
+  assert.match(block, /setActiveSession\(''\)/)
+  assert.match(block, /setSessionNonce\(\(n\) => n \+ 1\)/)
+  assert.match(block, /wyckoff:account-changed/)
+})
+
+test('SessionList 换账号时丢弃 in-flight 列表并重拉', () => {
+  assert.match(LIST, /wyckoff:account-changed/)
+  assert.match(LIST, /loadGen\.current \+= 1/)
+  assert.match(LIST, /setRows\(\[\]\)/)
+  assert.match(LIST, /const gen = \+\+loadGen\.current/)
+  assert.match(LIST, /if \(gen !== loadGen\.current\) return/)
+})
+
 test('新建分析后刷新列表', () => {
   // 新会话要立刻出现，否则用户以为按钮没生效。
   assert.match(APP, /setSessionNonce\(\(n\) => n \+ 1\)/)

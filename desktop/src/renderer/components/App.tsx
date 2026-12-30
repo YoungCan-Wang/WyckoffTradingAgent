@@ -120,6 +120,10 @@ export function App () {
       // 跟踪记录、归因报告这些也要清:它们缓存在模块作用域,不随组件卸载消失,
       // 换账号后不清就会把上一个人的数据显示给新登录的人。
       clearIpcCache()
+      // 会话侧栏也要立刻换人：否则仍高亮旧 session、列表仍是上一人的标题,
+      // 且 in-flight chat_load 回来时 switchSession 还会把 activeSession 设回去。
+      setActiveSession('')
+      setSessionNonce((n) => n + 1)
       window.dispatchEvent(new CustomEvent('wyckoff:account-changed', { detail: { userId: uid } }))
     }
     lastUser.current = uid

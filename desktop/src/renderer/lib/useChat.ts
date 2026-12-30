@@ -57,6 +57,12 @@ export function useChat (ready: boolean): ChatApi {
   const pendingEvents = useRef<Map<string, Array<Record<string, unknown>>>>(new Map())
   /** 有 send 在飞行中 —— 此时遇到不认识的 id 要缓存，而不是丢掉。 */
   const sendInFlight = useRef(0)
+  /**
+   * 账号世代。换账号 +1，用来作废仍在飞的 loadSession / send / reset：
+   * 它们的 await 可能在 account-changed 清屏之后才回来，若不丢弃就会把
+   * 上一个账号的全文/发出中的轮次重新画到新账号界面上。
+   */
+  const accountEpoch = useRef(0)
 
   const invalidateOnTool = useCallback((toolName: string) => {
     if (!isPortfolioWriteTool(toolName)) return
@@ -161,6 +167,7 @@ export function useChat (ready: boolean): ChatApi {
     if (!body || busy || !ready) return
     setBusy(true)
     sendInFlight.current += 1
+    const epoch = accountEpoch.current
     // 带上 session_id：不带的话后端用它自己的「活跃会话」，而前端认为的活跃
     // 可能已经变了（用户刚点了列表里的另一个会话）—— 那会把这句话写进错的会话。
     const params: Record<string, unknown> = { text: body }
@@ -168,6 +175,8 @@ export function useChat (ready: boolean): ChatApi {
     const res = await window.wyckoff.call('chat', params).finally(() => {
       sendInFlight.current -= 1
     })
+    // 换账号期间发出的轮次不得再画到新账号界面上。
+    if (epoch !== accountEpoch.current) return
     if (!res.ok || !res.id) {
       // 用户那句话仍要留在流里，否则他会以为自己没发出去。
       setTurns((prev) => [...prev, {
@@ -194,7 +203,7 @@ export function useChat (ready: boolean): ChatApi {
     if (early?.length) {
       for (const event of early) handleLiveEvent(event)
     }
-  }, [busy, ready, handleLiveEvent, sessionId])
+  }, [busy, ready, handleLiveEvent, sessionId, artifactsApi])
 
   /**
    * 换账号：把这一侧的全部轮次状态清空。
@@ -211,6 +220,7 @@ export function useChat (ready: boolean): ChatApi {
    * 由 sync_all_identities 负责重建,两侧各管自己那一半。
    */
   const clearForAccountChange = useCallback(() => {
+    accountEpoch.current += 1
     liveIds.current.clear()
     pendingEvents.current.clear()
     sendInFlight.current = 0
@@ -227,7 +237,9 @@ export function useChat (ready: boolean): ChatApi {
 
   const reset = useCallback(async () => {
     if (busy || !ready) return false
+    const epoch = accountEpoch.current
     const result = await collect('chat_reset').catch(() => null)
+    if (epoch !== accountEpoch.current) return false
     if (!result) {
       sysLine(t('chat.resetFailed'), true)
       return false
@@ -244,7 +256,10 @@ export function useChat (ready: boolean): ChatApi {
     // 一轮还在跑时不切：那一轮的事件会继续按 id 分发到旧 turn 上，而 turns
     // 已经被替换 —— 事件找不到归属，界面上表现为回复凭空消失。
     if (busy || !ready || !id) return false
+    const epoch = accountEpoch.current
     const result = await collect('chat_load', { session_id: id }).catch(() => null)
+    // 换账号清屏之后才回来的结果必须丢掉，否则上一个账号的全文会重新画上。
+    if (epoch !== accountEpoch.current) return false
     if (!result) {
       sysLine(t('chat.loadFailed'), true)
       return false
