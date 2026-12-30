@@ -5,13 +5,14 @@
 
 from __future__ import annotations
 
+import os
 from dataclasses import replace
 
 import pandas as pd
 
 from core.prompts import WYCKOFF_FUNNEL_SYSTEM_PROMPT
 from integrations.fuyao_client import FuyaoStep3Context, fetch_fuyao_step3_context, resolve_fuyao_api_key
-from utils.trading_clock import cn_today, resolve_end_calendar_day
+from utils.trading_clock import cn_today
 from workflows.step3_candidates import build_step3_candidate_bundle, load_step3_market_context
 from workflows.step3_inputs import (
     build_step3_benchmark_lines,
@@ -58,7 +59,9 @@ def _load_step3_fuyao_context(
         return FuyaoStep3Context()
     codes = [str(x).strip() for x in selected_df["code"].tolist() if str(x).strip()]
     trade_date = getattr(window, "end_trade_date", None) or cn_today()
-    historical_replay = resolve_end_calendar_day() is not None
+    # resolve_end_calendar_day() always returns T/T-1; only an explicit END_CALENDAR_DAY
+    # means historical replay. Treating live as replay permanently skips monitor/anomaly facts.
+    historical_replay = bool((os.getenv("END_CALENDAR_DAY") or "").strip())
     try:
         ctx = fetch_fuyao_step3_context(
             codes,

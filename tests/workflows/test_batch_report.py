@@ -137,6 +137,12 @@ def test_load_step3_fuyao_context_propagates_replay_and_soft_fails(monkeypatch):
     assert captured == {"codes": ["603986"], "trade_date": date(2026, 10, 12), "historical_replay": True}
     assert ctx.market_line == "涨停 40 家"
 
+    monkeypatch.delenv("END_CALENDAR_DAY", raising=False)
+    captured.clear()
+    live_ctx = mod._load_step3_fuyao_context(selected_df, window, Step3RuntimeConfig(enable_fuyao_context=True))
+    assert captured == {"codes": ["603986"], "trade_date": date(2026, 10, 12), "historical_replay": False}
+    assert live_ctx.market_line == "涨停 40 家"
+
     disabled_ctx = mod._load_step3_fuyao_context(selected_df, window, Step3RuntimeConfig(enable_fuyao_context=False))
     assert disabled_ctx.is_empty()
 
