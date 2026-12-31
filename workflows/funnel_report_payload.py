@@ -9,7 +9,7 @@ from core.candidate_policy import candidate_score_value
 from core.candidate_tracks import candidate_entry_track
 from core.funnel_report import build_symbol_report_row, candidate_reason_text
 from core.funnel_taxonomy import source_label
-from core.market_trade_mode import resolve_market_trade_mode
+from core.market_trade_mode import resolve_trade_mode_with_data_quality
 from core.research_discovery import build_research_discovery
 from workflows.funnel_ai_selection import FunnelAiSelection
 from workflows.funnel_settings import FUNNEL_L2_BYPASS_AI_CAP, FUNNEL_STRATEGIC_L2_BYPASS_AI_CAP
@@ -122,8 +122,9 @@ def funnel_run_details(
     title: str,
     symbols: list[dict],
 ) -> dict:
-    trade_mode = resolve_market_trade_mode(context_regime(ctx))
-    trade_mode_payload = _trade_mode_payload(ctx, trade_mode)
+    quality = (getattr(ctx, "metrics", {}) or {}).get("data_quality") or {}
+    trade_mode = resolve_trade_mode_with_data_quality(context_regime(ctx), quality)
+    trade_mode_payload = _trade_mode_payload(trade_mode)
     return {
         "metrics": ctx.metrics,
         "trade_mode": trade_mode_payload,
@@ -186,8 +187,8 @@ def research_discovery_payload(ctx: Any) -> dict[str, Any]:
     )
 
 
-def _trade_mode_payload(ctx: Any, trade_mode: Any) -> dict[str, Any]:
-    payload = {
+def _trade_mode_payload(trade_mode: Any) -> dict[str, Any]:
+    return {
         "regime": trade_mode.regime,
         "mode": trade_mode.mode,
         "label": trade_mode.label,
@@ -196,17 +197,6 @@ def _trade_mode_payload(ctx: Any, trade_mode: Any) -> dict[str, Any]:
         "allow_ai_review": trade_mode.allow_ai_review,
         "allow_recommendation_write": trade_mode.allow_recommendation_write,
     }
-    quality = (getattr(ctx, "metrics", {}) or {}).get("data_quality") or {}
-    if quality.get("trade_readiness") == "observe_only":
-        payload.update(
-            mode="observe_only",
-            label="数据质量降级观察",
-            action="仅保留 AI/shadow 观察，禁止正式推荐和新开仓",
-            reason=", ".join(quality.get("reasons") or []) or "data_quality_degraded",
-            allow_ai_review=True,
-            allow_recommendation_write=False,
-        )
-    return payload
 
 
 def _strategy_policy_payload(policy: dict) -> dict[str, Any]:

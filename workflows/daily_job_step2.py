@@ -6,7 +6,7 @@ from datetime import datetime
 
 import workflows.daily_job_persistence as daily_persistence
 import workflows.daily_signal_observations as signal_observations
-from core.market_trade_mode import MarketTradeMode, resolve_market_trade_mode
+from core.market_trade_mode import MarketTradeMode, resolve_trade_mode_with_data_quality
 from workflows.daily_job_common import Step2StageResult, log_line
 from workflows.daily_job_runtime import DailyJobConfig
 from workflows.step4_pipeline import TZ, latest_trade_date_str
@@ -59,7 +59,7 @@ def run_step2_stage(run_step2, webhook: str, suppress_side_effects: bool, logs_p
 
 
 def persist_step2_outputs(step2: Step2StageResult, cfg: DailyJobConfig) -> tuple[int | None, list[dict], bool]:
-    trade_mode = resolve_market_trade_mode((step2.benchmark_context or {}).get("regime"))
+    trade_mode = _step2_trade_mode(step2)
     dry_run = cfg.suppress_shared_side_effects()
     persistence_ok = True
     if not step2.blocking_failure and step2.benchmark_context:
@@ -100,6 +100,8 @@ def _prepare_step3_review_input(step2: Step2StageResult, trade_mode: MarketTrade
         "label": trade_mode.label,
         "action": trade_mode.action,
         "reason": trade_mode.reason,
+        "allow_ai_review": trade_mode.allow_ai_review,
+        "allow_recommendation_write": trade_mode.allow_recommendation_write,
     }
     promoted = _prepare_dynamic_shadow_review(step2, cfg)
     step2.details["step3_symbols_info"] = (
@@ -208,6 +210,7 @@ def _selected_candidate_entries(step2_details: dict) -> list[dict]:
 
 
 def merge_confirmed_signals(symbols_info: list[dict], step2_details: dict, confirmed_extra: list[dict]) -> None:
+    readiness, dq_status = _run_trade_readiness(step2_details, symbols_info)
     existing_by_code = {str(item.get("code", "")).strip(): item for item in symbols_info if isinstance(item, dict)}
     for confirmed in confirmed_extra:
         code = str(confirmed.get("code", "")).strip()
@@ -215,8 +218,9 @@ def merge_confirmed_signals(symbols_info: list[dict], step2_details: dict, confi
             continue
         existing = existing_by_code.get(code)
         if existing is None:
-            symbols_info.append(confirmed)
-            existing_by_code[code] = confirmed
+            stamped = _stamp_run_readiness(confirmed, readiness, dq_status)
+            symbols_info.append(stamped)
+            existing_by_code[code] = stamped
             continue
         for key, value in confirmed.items():
             if value in (None, ""):
@@ -224,7 +228,42 @@ def merge_confirmed_signals(symbols_info: list[dict], step2_details: dict, confi
             if key == "selection_source" and str(existing.get("selection_source", "")).strip():
                 continue
             existing[key] = value
+        _stamp_run_readiness(existing, readiness, dq_status, only_missing=True)
     step2_details["signal_confirmed_selected"] = confirmed_extra
+
+
+def _step2_trade_mode(step2: Step2StageResult) -> MarketTradeMode:
+    quality = ((step2.details or {}).get("metrics") or {}).get("data_quality") or {}
+    return resolve_trade_mode_with_data_quality((step2.benchmark_context or {}).get("regime"), quality)
+
+
+def _run_trade_readiness(step2_details: dict, symbols_info: list[dict]) -> tuple[str, str]:
+    quality = ((step2_details or {}).get("metrics") or {}).get("data_quality") or {}
+    readiness = str(quality.get("trade_readiness") or "").strip()
+    dq_status = str(quality.get("status") or "").strip()
+    if readiness:
+        return readiness, dq_status
+    for item in symbols_info:
+        if not isinstance(item, dict):
+            continue
+        readiness = str(item.get("trade_readiness") or "").strip()
+        if readiness:
+            return readiness, str(item.get("data_quality_status") or "").strip()
+    return "", ""
+
+
+def _stamp_run_readiness(
+    item: dict,
+    readiness: str,
+    dq_status: str,
+    *,
+    only_missing: bool = False,
+) -> dict:
+    if readiness and (not only_missing or not str(item.get("trade_readiness") or "").strip()):
+        item["trade_readiness"] = readiness
+    if dq_status and (not only_missing or not str(item.get("data_quality_status") or "").strip()):
+        item["data_quality_status"] = dq_status
+    return item
 
 
 def run_springboard_scoring(symbols_info: list[dict], step2_details: dict) -> int:
