@@ -402,3 +402,36 @@ def resolve_market_trade_mode(regime: str | None) -> MarketTradeMode:
         allow_bypass_review=False,
         allow_theme_promotion=True,
     )
+
+
+def data_quality_observe_only_trade_mode(
+    regime: str | None,
+    data_quality: dict | None,
+) -> MarketTradeMode | None:
+    """数据质量降级时收紧到 shadow-only；与 funnel 报告/执行文案同一权限位。
+
+    ``resolve_market_trade_mode`` 只看水温。漏斗覆盖率不足时 ``trade_readiness`` 已是
+    ``observe_only``，若 daily-job 再只用 regime 重建 trade_mode，会在 NEUTRAL 等可写
+    档位把禁新仓日写成正式推荐，Step2.5 跨日确认增量也会因缺 readiness 盖章而漏过
+    Step4/shadow 准入。
+    """
+    quality = data_quality or {}
+    if str(quality.get("trade_readiness") or "").strip() != "observe_only":
+        return None
+    reason = ", ".join(str(item) for item in (quality.get("reasons") or []) if str(item).strip())
+    return _shadow_only_trade_mode(
+        normalize_regime(regime),
+        mode="observe_only",
+        label="数据质量降级观察",
+        action="仅保留 AI/shadow 观察，禁止正式推荐和新开仓",
+        reason=reason or "data_quality_degraded",
+    )
+
+
+def resolve_trade_mode_with_data_quality(
+    regime: str | None,
+    data_quality: dict | None = None,
+) -> MarketTradeMode:
+    """水温权限 + 数据质量 observe_only 收紧（后者优先）。"""
+    overridden = data_quality_observe_only_trade_mode(regime, data_quality)
+    return overridden if overridden is not None else resolve_market_trade_mode(regime)
