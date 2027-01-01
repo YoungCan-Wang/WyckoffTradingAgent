@@ -100,6 +100,7 @@ def chat_answer(params: dict[str, Any]) -> Iterator[Event]:
     另一个 IPC worker 送进去（stdio 是 4 worker 的线程池）。
     """
     from cli.ipc.session import find_waiting_session
+    from integrations.local_auth import load_session
 
     question_id = str(params.get("question_id") or "").strip()
     if not question_id:
@@ -107,7 +108,19 @@ def chat_answer(params: dict[str, Any]) -> Iterator[Event]:
     answer = str(params.get("answer") or "")
 
     session = find_waiting_session(question_id)
-    if session is None or not session.answer_question(question_id, answer):
+    if session is None:
+        yield _ok(delivered=False, question_id=question_id)
+        return
+    # 换账号后旧轮次可能仍堵在确认卡上。不核对身份的话，新账号界面上若仍能
+    # 点到那张卡（或遥控复用了 question_id），答复会按旧账号 JWT 执行写操作。
+    disk_user = str((load_session() or {}).get("user_id") or "")
+    session_user = str(getattr(session, "user_id", "") or "")
+    if disk_user != session_user:
+        raise MethodError(
+            "identity_busy",
+            "桌面端已切换账号，这张确认卡属于上一个账户，答复没有送达。请用当前登录账号重新发起操作。",
+        )
+    if not session.answer_question(question_id, answer):
         # 超时、已答过、或前端拿着过期的卡片重复点。不是错误，但要说清没送达，
         # 否则界面会显示「已批准」而那一轮其实早就按未作答收尾了。
         yield _ok(delivered=False, question_id=question_id)
@@ -1374,12 +1387,18 @@ def health(_params: dict[str, Any]) -> Iterator[Event]:
 
 
 def chat(params: dict[str, Any]) -> Iterator[Event]:
-    """跑一轮对话，把 runtime 事件透传给前端。"""
+    """跑一轮对话，把 runtime 事件透传给前端。
+
+    走 ``_write_session`` 而不是 ``_synced_session``：对话能触发持仓/下单等写
+    工具。Alice 一轮还在跑时 Bob 登录，非阻塞 sync 会跳过重建；若这里仍放行，
+    Bob 的句子会排到锁后、以 Alice 的 JWT / 历史 / chat_log 跑完 —— 比只读串号
+    更严重。身份没对齐就拒绝，让前端提示重试。
+    """
     text = str(params.get("text") or "").strip()
     if not text:
         raise MethodError("invalid_params", "缺少 text")
 
-    session = _synced_session(str(params.get("session_id") or ""))
+    session = _write_session(str(params.get("session_id") or ""))
     # 先告诉前端这一轮归哪个会话 —— 用户可能在流式输出期间切走，事件到达时
     # 需要知道往哪个会话的时间线上贴。getattr 兜底是给测试替身留的余地。
     sid = str(getattr(session, "session_id", "") or "")

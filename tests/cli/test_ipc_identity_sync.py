@@ -115,6 +115,86 @@ def test_chat_syncs_identity_before_running_turn(fake_session):
     assert events == [{"type": "done", "text": "hello", "synced": 1}]
 
 
+def test_chat_refuses_when_account_flipped_during_in_flight_turn(monkeypatch):
+    """Alice 一轮还在跑时 Bob 登录：Bob 的 chat 不得排队后以 Alice 身份执行。
+
+    sync_identity 拿不到锁会跳过重建；旧路径用 _synced_session 仍放行，于是
+    Bob 的句子挂到 Alice 的 JWT / 历史 / chat_log 上。chat 必须与写路径一样
+    在身份错位时直接 identity_busy。
+    """
+    import threading
+
+    from cli.ipc.session import DesktopSession
+
+    session = DesktopSession.__new__(DesktopSession)
+    session._turn_lock = threading.RLock()
+    session._user_id = "alice"
+    session._tools = object()
+    session._messages = [{"role": "user", "content": "Alice holdings: 600519"}]
+    session._sync_identity_locked = lambda: False
+    session._session_id = "s-alice"
+
+    ready = threading.Event()
+    threading.Thread(
+        target=lambda: (session._turn_lock.acquire(), ready.set()),
+        daemon=True,
+    ).start()
+    assert ready.wait(timeout=2.0)
+
+    monkeypatch.setattr("cli.ipc.session._load_session", lambda: {"user_id": "bob"})
+    monkeypatch.setattr("cli.ipc.session.get_session", lambda *a, **k: session)
+    monkeypatch.setattr("integrations.local_auth.load_session", lambda: {"user_id": "bob"})
+
+    with pytest.raises(methods.MethodError) as excinfo:
+        list(methods.METHODS["chat"]({"text": "show my portfolio"}))
+    assert excinfo.value.code == "identity_busy"
+    assert session._user_id == "alice"
+    assert session._messages == [{"role": "user", "content": "Alice holdings: 600519"}]
+
+
+def test_run_turn_drops_queued_prompt_after_account_switch(monkeypatch):
+    """同账号排队的下一句，等锁期间若已换人，不得在新身份下执行旧 prompt。"""
+    import threading
+
+    from cli.ipc import session as session_mod
+
+    monkeypatch.setattr(
+        session_mod,
+        "_load_session",
+        lambda: {"user_id": "bob", "access_token": "", "refresh_token": ""},
+    )
+
+    class FakeRegistry:
+        def __init__(self, **kwargs):
+            self.kwargs = kwargs
+
+        def set_provider(self, _p): ...
+        def set_confirm_callback(self, _c): ...
+        def set_ask_user_question_callback(self, _c): ...
+        def set_mcp_manager(self, _m): ...
+
+    monkeypatch.setattr("cli.tools.ToolRegistry", FakeRegistry)
+    # 避免 run_turn 真去拿全局闸门时卡在别的测试残留上；这里只测锁内逻辑。
+    monkeypatch.setattr(session_mod, "_turn_gate", threading.RLock())
+
+    s = session_mod.DesktopSession()
+    s._user_id = "alice"
+    s._messages = [{"role": "user", "content": "alice prompt"}]
+    s._provider = object()
+    s._tools = FakeRegistry(user_id="alice")
+
+    events = list(s.run_turn("queued while alice was streaming"))
+    assert events == [
+        {
+            "type": "error",
+            "code": "identity_busy",
+            "message": "正在切换账号，这条已排队的对话没有执行。请用当前登录账号重新发送。",
+        }
+    ]
+    assert s._user_id == "bob"
+    assert s._messages == []
+
+
 def test_no_per_account_method_reads_tool_context_unsynced():
     """穷举：源码里不该再有绕过 _synced_session 的 tool_context 取用。
 

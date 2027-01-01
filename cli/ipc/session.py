@@ -502,6 +502,17 @@ class DesktopSession:
         # 全局闸门:共享的 ToolRegistry 只有一个 confirm 回调，两轮并发会串号。
         # 见 _turn_gate 的说明。切换会话不走这里，所以不受影响。
         with _turn_gate, self._turn_lock:
+            # 等锁期间磁盘登录态可能已经换人（上一轮还在流式输出时用户登录了
+            # 另一个账号）。chat() 入口的对齐检查发生在排队之前，这里必须再
+            # 同步一次：若已换人，丢掉这条排队中的句子，避免用新账号的工具
+            # 去执行旧账号写下的 prompt，也避免继续用旧 registry 跑新句子。
+            if self._sync_identity_locked():
+                yield {
+                    "type": "error",
+                    "code": "identity_busy",
+                    "message": ("正在切换账号，这条已排队的对话没有执行。请用当前登录账号重新发送。"),
+                }
+                return
             self._bind_confirm()
             yield from self._run_turn(text)
 
