@@ -25,10 +25,11 @@ def _result(method: str, **params):
 class FakeSession:
     """替身。真会话 start() 要几秒 MCP + pandas，这里只关心送达契约。"""
 
-    def __init__(self, question_id="q1", accepts=True):
+    def __init__(self, question_id="q1", accepts=True, user_id=""):
         self.pending_question_id = question_id
         self._accepts = accepts
         self.answers: list[tuple[str, str]] = []
+        self.user_id = user_id
 
     def answer_question(self, question_id: str, answer: str) -> bool:
         self.answers.append((question_id, answer))
@@ -48,6 +49,7 @@ class TestChatAnswer:
     def test_delivered_when_a_turn_is_waiting(self, monkeypatch):
         session = FakeSession("q1")
         monkeypatch.setattr("cli.ipc.session.find_waiting_session", lambda _: session)
+        monkeypatch.setattr("integrations.local_auth.load_session", lambda: None)
         res = _result("chat_answer", question_id="q1", answer="allow")
         assert res["delivered"] is True
         assert session.answers == [("q1", "allow")]
@@ -64,7 +66,11 @@ class TestChatAnswer:
 
     def test_not_delivered_when_the_session_refuses(self, monkeypatch):
         """已经答过一次了（同一张卡被点第二下）。"""
-        monkeypatch.setattr("cli.ipc.session.find_waiting_session", lambda _: FakeSession("q1", accepts=False))
+        monkeypatch.setattr(
+            "cli.ipc.session.find_waiting_session",
+            lambda _: FakeSession("q1", accepts=False),
+        )
+        monkeypatch.setattr("integrations.local_auth.load_session", lambda: None)
         assert _result("chat_answer", question_id="q1", answer="deny")["delivered"] is False
 
     def test_missing_question_id_is_a_param_error(self):
@@ -79,20 +85,36 @@ class TestChatAnswer:
     def test_question_id_echoed_back(self, monkeypatch):
         """前端靠它把结果配到对应那张卡上 —— 一轮里可能有过好几张。"""
         monkeypatch.setattr("cli.ipc.session.find_waiting_session", lambda _: FakeSession("q7"))
+        monkeypatch.setattr("integrations.local_auth.load_session", lambda: None)
         assert _result("chat_answer", question_id="q7", answer="allow")["question_id"] == "q7"
 
     def test_missing_answer_becomes_empty_not_a_crash(self, monkeypatch):
         """空答复交给会话层判断（自由文本的提问卡可以留空），这一层别自己发明默认值。"""
         session = FakeSession("q1")
         monkeypatch.setattr("cli.ipc.session.find_waiting_session", lambda _: session)
+        monkeypatch.setattr("integrations.local_auth.load_session", lambda: None)
         _result("chat_answer", question_id="q1")
         assert session.answers == [("q1", "")]
 
     def test_free_text_answer_passes_through_verbatim(self, monkeypatch):
         session = FakeSession("q1")
         monkeypatch.setattr("cli.ipc.session.find_waiting_session", lambda _: session)
+        monkeypatch.setattr("integrations.local_auth.load_session", lambda: None)
         _result("chat_answer", question_id="q1", answer="改成 1180 吧")
         assert session.answers == [("q1", "改成 1180 吧")]
+
+    def test_refuses_when_waiting_session_belongs_to_prior_account(self, monkeypatch):
+        """换账号后不得把新用户的点击送给仍在等答复的旧账号轮次。"""
+        session = FakeSession("q1", user_id="alice")
+        monkeypatch.setattr("cli.ipc.session.find_waiting_session", lambda _: session)
+        monkeypatch.setattr(
+            "integrations.local_auth.load_session",
+            lambda: {"user_id": "bob"},
+        )
+        with pytest.raises(MethodError) as excinfo:
+            list(methods.dispatch("chat_answer", {"question_id": "q1", "answer": "allow"}))
+        assert excinfo.value.code == "identity_busy"
+        assert session.answers == []
 
 
 class TestApproveRecords:
