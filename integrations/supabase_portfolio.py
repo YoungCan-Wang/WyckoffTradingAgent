@@ -13,7 +13,7 @@ import logging
 import os
 import re
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 from supabase import Client
@@ -698,6 +698,41 @@ def _as_iso_trade_date(raw: str) -> str | None:
     return parsed.strftime("%Y-%m-%d") if parsed else None
 
 
+def _trading_sessions_after(start: date, end: date) -> int:
+    """Count A-share sessions in (start, end]. Next session after ``start`` → 1."""
+    if end <= start:
+        return 0
+    calendar_gap = (end - start).days
+    if calendar_gap > 25:
+        return calendar_gap
+    from utils.trading_clock import is_a_share_trading_day
+
+    cur = start
+    count = 0
+    while cur < end:
+        cur += timedelta(days=1)
+        if is_a_share_trading_day(cur):
+            count += 1
+    return count
+
+
+def _entry_stop_ticket_recent(ticket_day: date, fill_day: date) -> bool:
+    """Whether an APPROVED entry ticket is recent enough to seed a fill stop.
+
+    Overnight / weekend fills stay inside 5 calendar days. National Day and
+    Spring Festival push the next session past that window, so also accept a
+    fill within 2 trading sessions when the calendar gap is still ≤15 days.
+    """
+    gap = (fill_day - ticket_day).days
+    if gap < 0:
+        return False
+    if gap <= 5:
+        return True
+    if gap > 15:
+        return False
+    return 1 <= _trading_sessions_after(ticket_day, fill_day) <= 2
+
+
 def _approved_entry_stop_loss(
     client: Client,
     portfolio_id: str,
@@ -707,7 +742,8 @@ def _approved_entry_stop_loss(
     """Read the protective stop from a recent APPROVED PROBE/ATTACK ticket.
 
     Fill may land the morning after Step4 (ticket ``trade_date`` = T, fill date = T+1),
-    so exact-date match is preferred but same-code tickets within a 5-day window count.
+    so exact-date match is preferred; otherwise same-code tickets in the recent
+    overnight / next-session window count (incl. long holiday calendar gaps).
     """
     from core.portfolio_symbol import normalize_portfolio_code
 
@@ -750,7 +786,7 @@ def _approved_entry_stop_loss(
             break
         if ticket_iso and recent is None:
             ticket_day = datetime.strptime(ticket_iso, "%Y-%m-%d").date()
-            if 0 <= (fill_day - ticket_day).days <= 5:
+            if _entry_stop_ticket_recent(ticket_day, fill_day):
                 recent = stop
     return exact if exact is not None else recent
 

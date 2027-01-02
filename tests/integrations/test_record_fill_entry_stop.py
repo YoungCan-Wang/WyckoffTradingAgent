@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import date
 from types import SimpleNamespace
 
 from core.trade_fill import Fill
@@ -9,6 +10,7 @@ from integrations import supabase_portfolio as portfolio_store
 from integrations.supabase_portfolio import (
     EquityRefreshResult,
     _approved_entry_stop_loss,
+    _entry_stop_ticket_recent,
     _position_stop_missing,
     record_fill,
 )
@@ -222,6 +224,50 @@ def test_approved_entry_stop_ignores_ticket_dated_after_fill():
     client = _FakeClient(trade_orders=[_entry_ticket(9.4, "2026-05-16")])
 
     assert _approved_entry_stop_loss(client, "USER_LIVE:u1", "600000", "2026-05-15") is None
+
+
+def test_entry_stop_ticket_recent_keeps_short_calendar_window():
+    assert _entry_stop_ticket_recent(date(2026, 5, 14), date(2026, 5, 15)) is True
+    assert _entry_stop_ticket_recent(date(2026, 5, 10), date(2026, 5, 15)) is True
+    assert _entry_stop_ticket_recent(date(2026, 5, 16), date(2026, 5, 15)) is False
+
+
+def test_entry_stop_ticket_recent_accepts_national_day_next_session(monkeypatch):
+    """2026-09-30 → 2026-10-08 is 8 calendar days but only one trading session."""
+    sessions = {date(2026, 9, 30), date(2026, 10, 8)}
+    monkeypatch.setattr(
+        "utils.trading_clock.is_a_share_trading_day",
+        lambda d: d in sessions,
+    )
+    assert _entry_stop_ticket_recent(date(2026, 9, 30), date(2026, 10, 8)) is True
+
+
+def test_approved_entry_stop_seeds_across_national_day_gap(monkeypatch):
+    sessions = {date(2026, 9, 30), date(2026, 10, 8)}
+    monkeypatch.setattr(
+        "utils.trading_clock.is_a_share_trading_day",
+        lambda d: d in sessions,
+    )
+    client = _FakeClient(trade_orders=[_entry_ticket(10.5, "2026-09-30")])
+
+    assert _approved_entry_stop_loss(client, "USER_LIVE:u1", "600000", "2026-10-08") == 10.5
+
+
+def test_entry_stop_ticket_recent_rejects_stale_holiday_adjacent_ticket(monkeypatch):
+    """Gap >5 calendar days still requires the fill to be within 2 trading sessions."""
+    sessions = {
+        date(2026, 9, 28),
+        date(2026, 9, 29),
+        date(2026, 9, 30),
+        date(2026, 10, 8),
+        date(2026, 10, 9),
+    }
+    monkeypatch.setattr(
+        "utils.trading_clock.is_a_share_trading_day",
+        lambda d: d in sessions,
+    )
+    # Ticket two sessions before the holiday close: fill on Oct 9 is 3 sessions later.
+    assert _entry_stop_ticket_recent(date(2026, 9, 28), date(2026, 10, 9)) is False
 
 
 def _record_new_buy(monkeypatch, client: _FakeClient, price: float) -> list[dict]:
