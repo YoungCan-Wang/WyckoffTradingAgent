@@ -262,6 +262,7 @@ def persist_signal_observations(
     trade_date: str,
     dry_run: bool = False,
     log_fn: LogFn | None = None,
+    preserve_ai_recommended: bool = False,
 ) -> bool:
     if not step2_details:
         return True
@@ -284,6 +285,10 @@ def persist_signal_observations(
         rows = build_signal_observation_rows(step2_details, regime, ai_codes, trade_date=trade_date)
         rows.extend(build_shadow_observation_rows(step2_details, regime, trade_date=trade_date))
         rows.extend(build_external_seed_signal_rows(step2_details, regime, trade_date=trade_date))
+        if preserve_ai_recommended:
+            # Omit column on upsert so ON CONFLICT leaves prior same-day True intact.
+            for row in rows:
+                row.pop("ai_recommended", None)
         written = upsert_signal_observations(rows)
         _log(log_fn, f"信号观察样本入库: rows={len(rows)}, written={written}", logs_path)
         return True
