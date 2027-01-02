@@ -32,8 +32,13 @@ def run_step2_stage(run_step2, webhook: str, suppress_side_effects: bool, logs_p
     benchmark_context: dict = {}
     step2_details: dict = {}
     try:
-        step2_ok, symbols_info, benchmark_context, step2_details = _run_step2(run_step2, webhook, suppress_side_effects)
-        step2_err = None if step2_ok else "飞书发送失败"
+        # Funnel `ok` is notify success; computation already finished before Feishu.
+        # Do not let a webhook blip skip confirmation / recommendation persistence.
+        notified_ok, symbols_info, benchmark_context, step2_details = _run_step2(
+            run_step2, webhook, suppress_side_effects
+        )
+        step2_ok = True
+        step2_err = None if notified_ok else "飞书发送失败"
     except Exception as e:
         step2_err = str(e)
     elapsed = (datetime.now(TZ) - t0).total_seconds()
@@ -62,7 +67,9 @@ def persist_step2_outputs(step2: Step2StageResult, cfg: DailyJobConfig) -> tuple
     trade_mode = resolve_market_trade_mode((step2.benchmark_context or {}).get("regime"))
     dry_run = cfg.suppress_shared_side_effects()
     persistence_ok = True
-    if not step2.blocking_failure and step2.benchmark_context:
+    # Gate on compute success (`ok`), not notify/`blocking_failure` — Feishu-only
+    # failures must still write regime + candidates for Step3/Step4.
+    if step2.ok and step2.benchmark_context:
         persistence_ok = daily_persistence.persist_benchmark_context(
             step2.benchmark_context,
             cfg.logs_path,
